@@ -101,6 +101,42 @@ export const CategoryIcon: React.FC<{ name: string; className?: string }> = ({
   }
 };
 
+export const CategoryVisual: React.FC<{
+  icon?: string;
+  imageUrl?: string;
+  alt?: string;
+  iconClassName?: string;
+  imgClassName?: string;
+  emptyFallback?: React.ReactNode;
+}> = ({
+  icon,
+  imageUrl,
+  alt = 'Category visual',
+  iconClassName = 'w-5 h-5',
+  imgClassName = 'w-full h-full object-cover',
+  emptyFallback = null,
+}) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  if (imageUrl && !imgFailed) {
+    return (
+      <img
+        src={imageUrl}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className={imgClassName}
+      />
+    );
+  }
+
+  if (icon && icon.trim()) {
+    return <CategoryIcon name={icon} className={iconClassName} />;
+  }
+
+  return <>{emptyFallback}</>;
+};
+
 export const SafeImage: React.FC<{
   src?: string;
   alt: string;

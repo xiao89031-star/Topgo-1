@@ -14,7 +14,7 @@ import { useTopGo } from '../../context/TopGoContext';
 import { getLocalizedName, t } from '../../logic/i18n';
 import { computeRecommendedMerchants } from '../../logic/topgoEngine';
 import { Merchant } from '../../types/topgo';
-import { CategoryIcon, formatPriceLevel, SafeImage } from '../shared/TopGoBrand';
+import { CategoryVisual, formatPriceLevel, SafeImage } from '../shared/TopGoBrand';
 
 interface UserHomeProps {
   onSelectCategory: (categoryId: string) => void;
@@ -347,8 +347,18 @@ export const UserHome: React.FC<UserHomeProps> = ({
                     onClick={() => onSelectCategory(cat.id)}
                     className="group flex flex-col items-center justify-center gap-2 p-3.5 bg-white rounded-2xl border border-slate-200/80 hover:border-green-500 hover:bg-green-50/40 transition-all min-h-[88px] cursor-pointer"
                   >
-                    <div className="w-10 h-10 rounded-xl bg-green-50 text-green-700 group-hover:bg-green-600 group-hover:text-white flex items-center justify-center transition-colors">
-                      <CategoryIcon name={cat.icon} className="w-5 h-5" />
+                    <div className="w-10 h-10 rounded-xl bg-green-50 text-green-700 group-hover:bg-green-600 group-hover:text-white flex items-center justify-center overflow-hidden transition-colors">
+                      <CategoryVisual
+                        icon={cat.icon}
+                        imageUrl={cat.imageUrl}
+                        alt={getLocalizedName(cat.name, language)}
+                        iconClassName="w-5 h-5"
+                        emptyFallback={
+                          <span className="text-xs font-display font-bold uppercase">
+                            {cat.name.en.slice(0, 2)}
+                          </span>
+                        }
+                      />
                     </div>
                     <span className="text-xs font-semibold text-slate-800 text-center leading-tight line-clamp-1">
                       {getLocalizedName(cat.name, language)}
@@ -605,8 +615,18 @@ export const UserHome: React.FC<UserHomeProps> = ({
                     }}
                     className="flex items-center gap-3 p-3.5 rounded-2xl border border-slate-200 hover:border-green-500 hover:bg-green-50/40 text-left transition-colors cursor-pointer"
                   >
-                    <div className="w-10 h-10 rounded-xl bg-green-50 text-green-700 flex items-center justify-center shrink-0">
-                      <CategoryIcon name={cat.icon} className="w-5 h-5" />
+                    <div className="w-10 h-10 rounded-xl bg-green-50 text-green-700 flex items-center justify-center overflow-hidden shrink-0">
+                      <CategoryVisual
+                        icon={cat.icon}
+                        imageUrl={cat.imageUrl}
+                        alt={getLocalizedName(cat.name, language)}
+                        iconClassName="w-5 h-5"
+                        emptyFallback={
+                          <span className="text-xs font-display font-bold uppercase">
+                            {cat.name.en.slice(0, 2)}
+                          </span>
+                        }
+                      />
                     </div>
                     <div className="min-w-0">
                       <p className="font-display font-semibold text-sm text-slate-900 truncate">

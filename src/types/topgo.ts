@@ -12,7 +12,8 @@ export interface LocalizedText {
 
 export interface ShopCategory {
   id: string;
-  icon: string;
+  icon?: string;
+  imageUrl?: string;
   name: LocalizedText;
   displayOrder: number;
   status: ActiveStatus;
@@ -25,6 +26,7 @@ export interface ShopSubcategory {
   parentCategoryId: string;
   name: LocalizedText;
   icon?: string;
+  imageUrl?: string;
   displayOrder: number;
   status: ActiveStatus;
 }

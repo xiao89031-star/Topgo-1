@@ -9,7 +9,7 @@ import {
   HomepageBanner,
   RecommendationSettings,
 } from '../../types/topgo';
-import { SafeImage, StatusLabel } from '../shared/TopGoBrand';
+import { CategoryVisual, SafeImage, StatusLabel } from '../shared/TopGoBrand';
 
 const BANNER_IMAGES = [
   { label: 'Mekong Riverside Dining', url: IMG.bannerDining },
@@ -393,7 +393,31 @@ export const PlatformHomepage: React.FC<{
               {activeCats.map((cat) => (
                 <tr key={cat.id} className="hover:bg-slate-50/70">
                   <td className="px-4 py-3 font-semibold text-slate-900">
-                    {cat.name.en} <span className="text-slate-400 font-normal">({cat.name.zh})</span>
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={`w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center shrink-0 ${
+                          cat.imageUrl
+                            ? 'bg-slate-100 border border-slate-200'
+                            : cat.icon
+                            ? 'bg-orange-50 text-orange-600'
+                            : 'bg-slate-50 border border-dashed border-slate-200 text-slate-400'
+                        }`}
+                      >
+                        <CategoryVisual
+                          icon={cat.icon}
+                          imageUrl={cat.imageUrl}
+                          alt={cat.name.en}
+                          iconClassName="w-4 h-4"
+                          emptyFallback={
+                            <span className="text-[10px] font-medium">—</span>
+                          }
+                        />
+                      </div>
+                      <span>
+                        {cat.name.en}{' '}
+                        <span className="text-slate-400 font-normal">({cat.name.zh})</span>
+                      </span>
+                    </div>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-center gap-1 tabular-nums">

@@ -2,7 +2,10 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  CheckCircle2,
   Edit3,
+  Layers,
+  PauseCircle,
   Plus,
   Search,
   Store,
@@ -25,21 +28,8 @@ import {
   ShopSubcategory,
   SortingConfig,
 } from '../../types/topgo';
-import { CategoryIcon, StatusLabel } from '../shared/TopGoBrand';
-
-const ICON_OPTIONS = [
-  'UtensilsCrossed',
-  'Coffee',
-  'ShoppingBag',
-  'Building2',
-  'Compass',
-  'Dumbbell',
-  'Sparkles',
-  'Ticket',
-  'Wine',
-  'Croissant',
-  'Store',
-];
+import { CategoryIcon, CategoryVisual, StatusLabel } from '../shared/TopGoBrand';
+import { CategoryVisualPicker } from './CategoryVisualPicker';
 
 export const PlatformShopConfig: React.FC<{
   subSection:
@@ -83,7 +73,8 @@ export const PlatformShopConfig: React.FC<{
   const [catEn, setCatEn] = useState('');
   const [catZh, setCatZh] = useState('');
   const [catKm, setCatKm] = useState('');
-  const [catIcon, setCatIcon] = useState('UtensilsCrossed');
+  const [catIcon, setCatIcon] = useState('');
+  const [catImageUrl, setCatImageUrl] = useState('');
   const [catOrder, setCatOrder] = useState(1);
   const [catStatus, setCatStatus] = useState<ActiveStatus>('active');
   const [catShowHome, setCatShowHome] = useState(true);
@@ -94,12 +85,15 @@ export const PlatformShopConfig: React.FC<{
 
   // --- Subcategories State ---
   const [subParentFilter, setSubParentFilter] = useState<string>('all');
+  const [subStatusFilter, setSubStatusFilter] = useState<'all' | ActiveStatus>('all');
   const [subDrawerOpen, setSubDrawerOpen] = useState(false);
   const [editingSub, setEditingSub] = useState<ShopSubcategory | null>(null);
   const [subParentId, setSubParentId] = useState(state.categories[0]?.id ?? 'cat_food');
   const [subEn, setSubEn] = useState('');
   const [subZh, setSubZh] = useState('');
   const [subKm, setSubKm] = useState('');
+  const [subIcon, setSubIcon] = useState('');
+  const [subImageUrl, setSubImageUrl] = useState('');
   const [subOrder, setSubOrder] = useState(1);
   const [subStatus, setSubStatus] = useState<ActiveStatus>('active');
   const [subError, setSubError] = useState('');
@@ -146,7 +140,6 @@ export const PlatformShopConfig: React.FC<{
           if (catSearch.trim()) {
             const q = catSearch.toLowerCase();
             return (
-              c.id.toLowerCase().includes(q) ||
               c.name.en.toLowerCase().includes(q) ||
               c.name.zh.toLowerCase().includes(q) ||
               c.name.km.toLowerCase().includes(q)
@@ -160,16 +153,24 @@ export const PlatformShopConfig: React.FC<{
   const sortedSubcategories = useMemo(
     () =>
       [...state.subcategories]
-        .filter((s) => subParentFilter === 'all' || s.parentCategoryId === subParentFilter)
+        .filter((s) => {
+          if (subParentFilter !== 'all' && s.parentCategoryId !== subParentFilter) {
+            return false;
+          }
+          if (subStatusFilter !== 'all' && s.status !== subStatusFilter) {
+            return false;
+          }
+          return true;
+        })
         .sort((a, b) =>
           a.parentCategoryId === b.parentCategoryId
             ? a.displayOrder - b.displayOrder
             : a.parentCategoryId.localeCompare(b.parentCategoryId)
         ),
-    [state.subcategories, subParentFilter]
+    [state.subcategories, subParentFilter, subStatusFilter]
   );
 
-  // Open Add/Edit Category Drawer
+  // Open Add/Edit Category Drawer (strictly no default icon or image when adding)
   const openCategoryDrawer = (cat?: ShopCategory) => {
     setCatFormError('');
     if (cat) {
@@ -177,7 +178,8 @@ export const PlatformShopConfig: React.FC<{
       setCatEn(cat.name.en);
       setCatZh(cat.name.zh);
       setCatKm(cat.name.km);
-      setCatIcon(cat.icon);
+      setCatIcon(cat.icon ?? '');
+      setCatImageUrl(cat.imageUrl ?? '');
       setCatOrder(cat.displayOrder);
       setCatStatus(cat.status);
       setCatShowHome(cat.showOnHomepage);
@@ -186,7 +188,8 @@ export const PlatformShopConfig: React.FC<{
       setCatEn('');
       setCatZh('');
       setCatKm('');
-      setCatIcon('UtensilsCrossed');
+      setCatIcon('');
+      setCatImageUrl('');
       setCatOrder(state.categories.length + 1);
       setCatStatus('active');
       setCatShowHome(true);
@@ -198,7 +201,8 @@ export const PlatformShopConfig: React.FC<{
     e.preventDefault();
     const res = saveCategory({
       id: editingCat?.id,
-      icon: catIcon,
+      icon: catIcon.trim() || undefined,
+      imageUrl: catImageUrl.trim() || undefined,
       name: { en: catEn, zh: catZh, km: catKm },
       displayOrder: catOrder,
       status: catStatus,
@@ -217,7 +221,7 @@ export const PlatformShopConfig: React.FC<{
     );
   };
 
-  // Open Add/Edit Subcategory Drawer
+  // Open Add/Edit Subcategory Drawer (strictly no default icon or image when adding)
   const openSubDrawer = (sub?: ShopSubcategory) => {
     setSubError('');
     if (sub) {
@@ -226,6 +230,8 @@ export const PlatformShopConfig: React.FC<{
       setSubEn(sub.name.en);
       setSubZh(sub.name.zh);
       setSubKm(sub.name.km);
+      setSubIcon(sub.icon ?? '');
+      setSubImageUrl(sub.imageUrl ?? '');
       setSubOrder(sub.displayOrder);
       setSubStatus(sub.status);
     } else {
@@ -236,6 +242,8 @@ export const PlatformShopConfig: React.FC<{
       setSubEn('');
       setSubZh('');
       setSubKm('');
+      setSubIcon('');
+      setSubImageUrl('');
       setSubOrder(state.subcategories.length + 1);
       setSubStatus('active');
     }
@@ -248,6 +256,8 @@ export const PlatformShopConfig: React.FC<{
       id: editingSub?.id,
       parentCategoryId: subParentId,
       name: { en: subEn, zh: subZh, km: subKm },
+      icon: subIcon.trim() || undefined,
+      imageUrl: subImageUrl.trim() || undefined,
       displayOrder: subOrder,
       status: subStatus,
     });
@@ -259,7 +269,7 @@ export const PlatformShopConfig: React.FC<{
     showToast(editingSub ? `Subcategory "${subEn}" updated.` : `Subcategory "${subEn}" added.`);
   };
 
-  // ===================== 1. SHOP CATEGORIES =====================
+  // ===================== 1. CATEGORIES =====================
   if (subSection === 'config_categories') {
     const catDeleteGuard = deleteCatTarget
       ? checkCategoryDeletionGuard(
@@ -269,6 +279,12 @@ export const PlatformShopConfig: React.FC<{
         )
       : null;
 
+    const totalCategories = state.categories.length;
+    const activeCategoryCount = state.categories.filter((c) => c.status === 'active').length;
+    const inactiveCategoryCount = totalCategories - activeCategoryCount;
+    const activeCatPct =
+      totalCategories > 0 ? Math.round((activeCategoryCount / totalCategories) * 100) : 0;
+
     return (
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -277,7 +293,7 @@ export const PlatformShopConfig: React.FC<{
               Categories
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Stable-ID main categories shared across User Side Home, Explore, and Merchant CMS
+              Platform-wide main categories shared across User Side Home, Explore, and Merchant CMS
             </p>
           </div>
           <button
@@ -290,6 +306,74 @@ export const PlatformShopConfig: React.FC<{
           </button>
         </div>
 
+        {/* Categories Dashboard Summary KPIs */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <button
+            type="button"
+            onClick={() => setCatStatusFilter('all')}
+            className={`text-left bg-white rounded-xl border p-4 transition-colors cursor-pointer ${
+              catStatusFilter === 'all'
+                ? 'border-orange-400 ring-1 ring-orange-200'
+                : 'border-slate-200 hover:border-orange-300'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">Total Categories</span>
+              <div className="w-8 h-8 rounded-lg bg-orange-50 flex items-center justify-center">
+                <Layers className="w-4 h-4 text-orange-600" />
+              </div>
+            </div>
+            <p className="font-display font-bold text-slate-900 text-2xl mt-2 tabular-nums">
+              {totalCategories}
+            </p>
+            <p className="text-xs text-slate-500 mt-1">All platform categories</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCatStatusFilter('active')}
+            className={`text-left bg-white rounded-xl border p-4 transition-colors cursor-pointer ${
+              catStatusFilter === 'active'
+                ? 'border-emerald-400 ring-1 ring-emerald-200'
+                : 'border-slate-200 hover:border-emerald-300'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">Active</span>
+              <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              </div>
+            </div>
+            <p className="font-display font-bold text-slate-900 text-2xl mt-2 tabular-nums">
+              {activeCategoryCount}
+            </p>
+            <p className="text-xs text-emerald-700 mt-1 tabular-nums">
+              {activeCatPct}% live across TopGo
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCatStatusFilter('inactive')}
+            className={`text-left bg-white rounded-xl border p-4 transition-colors cursor-pointer ${
+              catStatusFilter === 'inactive'
+                ? 'border-rose-400 ring-1 ring-rose-200'
+                : 'border-slate-200 hover:border-rose-300'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">Inactive</span>
+              <div className="w-8 h-8 rounded-lg bg-rose-50 flex items-center justify-center">
+                <PauseCircle className="w-4 h-4 text-rose-600" />
+              </div>
+            </div>
+            <p className="font-display font-bold text-slate-900 text-2xl mt-2 tabular-nums">
+              {inactiveCategoryCount}
+            </p>
+            <p className="text-xs text-slate-500 mt-1">Hidden from User Side</p>
+          </button>
+        </div>
+
         {/* Search & Status Filter Bar */}
         <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
@@ -298,8 +382,8 @@ export const PlatformShopConfig: React.FC<{
               type="search"
               value={catSearch}
               onChange={(e) => setCatSearch(e.target.value)}
-              placeholder="Search by Category ID or EN / 中文 / Khmer name..."
-              aria-label="Search shop categories"
+              placeholder="Search by EN / 中文 / Khmer name..."
+              aria-label="Search categories"
               className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"
             />
           </div>
@@ -321,8 +405,7 @@ export const PlatformShopConfig: React.FC<{
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
                 <tr>
-                  <th className="px-4 py-3 font-semibold">Category ID</th>
-                  <th className="px-4 py-3 font-semibold">Icon & English</th>
+                  <th className="px-4 py-3 font-semibold">Category</th>
                   <th className="px-4 py-3 font-semibold">Chinese (中文)</th>
                   <th className="px-4 py-3 font-semibold">Khmer (ខ្មែរ)</th>
                   <th className="px-4 py-3 font-semibold text-center">Order</th>
@@ -336,17 +419,40 @@ export const PlatformShopConfig: React.FC<{
                   const shopCount = state.merchants.filter(
                     (m) => m.mainCategoryId === cat.id
                   ).length;
+                  const hasVisual = Boolean(cat.imageUrl || cat.icon);
                   return (
                     <tr key={cat.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-mono text-slate-500">{cat.id}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
-                            <CategoryIcon name={cat.icon} className="w-4 h-4" />
+                          <div
+                            className={`w-9 h-9 rounded-lg overflow-hidden flex items-center justify-center shrink-0 ${
+                              cat.imageUrl
+                                ? 'bg-slate-100 border border-slate-200'
+                                : cat.icon
+                                ? 'bg-orange-50 text-orange-600'
+                                : 'bg-slate-50 border border-dashed border-slate-200 text-slate-400'
+                            }`}
+                          >
+                            <CategoryVisual
+                              icon={cat.icon}
+                              imageUrl={cat.imageUrl}
+                              alt={cat.name.en}
+                              iconClassName="w-4 h-4"
+                              emptyFallback={
+                                <span className="text-[10px] font-medium">—</span>
+                              }
+                            />
                           </div>
-                          <span className="font-semibold text-slate-900">
-                            {cat.name.en}
-                          </span>
+                          <div>
+                            <span className="font-semibold text-slate-900 block">
+                              {cat.name.en}
+                            </span>
+                            {!hasVisual && (
+                              <span className="text-[10px] text-slate-400">
+                                No icon or image
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </td>
                       <td className="px-4 py-3 text-slate-700">{cat.name.zh}</td>
@@ -443,16 +549,9 @@ export const PlatformShopConfig: React.FC<{
           >
             <div className="bg-white w-full max-w-md h-full flex flex-col shadow-2xl border-l border-slate-200">
               <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-                <div>
-                  <h2 className="font-display font-bold text-slate-900 text-base">
-                    {editingCat ? 'Edit Shop Category' : 'Add Shop Category'}
-                  </h2>
-                  {editingCat && (
-                    <p className="text-xs font-mono text-slate-500 mt-0.5">
-                      ID: {editingCat.id}
-                    </p>
-                  )}
-                </div>
+                <h2 className="font-display font-bold text-slate-900 text-base">
+                  {editingCat ? 'Edit Category' : 'Add Category'}
+                </h2>
                 <button
                   type="button"
                   onClick={() => setCatDrawerOpen(false)}
@@ -502,28 +601,15 @@ export const PlatformShopConfig: React.FC<{
                     className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
                   />
                 </label>
-                <div>
-                  <span className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Category Icon
-                  </span>
-                  <div className="grid grid-cols-6 gap-2">
-                    {ICON_OPTIONS.map((ic) => (
-                      <button
-                        key={ic}
-                        type="button"
-                        onClick={() => setCatIcon(ic)}
-                        aria-label={`Select icon ${ic}`}
-                        className={`p-2.5 rounded-lg border flex items-center justify-center cursor-pointer ${
-                          catIcon === ic
-                            ? 'border-orange-500 bg-orange-50 text-orange-600'
-                            : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <CategoryIcon name={ic} className="w-4 h-4" />
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <CategoryVisualPicker
+                  label="Category Icon or Image"
+                  icon={catIcon}
+                  imageUrl={catImageUrl}
+                  onChange={({ icon, imageUrl }) => {
+                    setCatIcon(icon);
+                    setCatImageUrl(imageUrl);
+                  }}
+                />
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block text-xs font-medium text-slate-700">
                     Display Order
@@ -647,8 +733,8 @@ export const PlatformShopConfig: React.FC<{
                   <p className="bg-amber-50 text-amber-800 p-3 rounded-lg font-medium">
                     Protected Category: {catDeleteGuard.linkedMerchantCount} merchants and{' '}
                     {catDeleteGuard.linkedSubcategoryCount} subcategories are linked to{' '}
-                    <span className="font-mono">{deleteCatTarget.id}</span>. Select a target
-                    category to migrate them before deletion.
+                    <span className="font-semibold">{deleteCatTarget.name.en}</span>. Select a
+                    target category to migrate them before deletion.
                   </p>
                   <label className="block font-medium text-slate-700">
                     Reassign Linked Records To
@@ -661,7 +747,7 @@ export const PlatformShopConfig: React.FC<{
                         .filter((c) => c.id !== deleteCatTarget.id)
                         .map((c) => (
                           <option key={c.id} value={c.id}>
-                            {c.name.en} ({c.id})
+                            {c.name.en}
                           </option>
                         ))}
                     </select>
@@ -712,13 +798,23 @@ export const PlatformShopConfig: React.FC<{
       ? checkSubcategoryDeletionGuard(deleteSubTarget.id, state.merchants)
       : null;
 
+    const scopedSubcategories =
+      subParentFilter === 'all'
+        ? state.subcategories
+        : state.subcategories.filter((s) => s.parentCategoryId === subParentFilter);
+    const totalSubcategories = scopedSubcategories.length;
+    const activeSubCount = scopedSubcategories.filter((s) => s.status === 'active').length;
+    const inactiveSubCount = totalSubcategories - activeSubCount;
+    const activeSubPct =
+      totalSubcategories > 0 ? Math.round((activeSubCount / totalSubcategories) * 100) : 0;
+
     return (
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="font-display font-bold text-slate-900 text-xl">Subcategories</h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Each Subcategory belongs to one parent Main Category. Duplicates under the same parent are blocked.
+              Each Subcategory belongs to one parent Category. Duplicates under the same parent are blocked.
             </p>
           </div>
           <button
@@ -731,15 +827,91 @@ export const PlatformShopConfig: React.FC<{
           </button>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-3">
+        {/* Subcategories Dashboard Summary KPIs */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <button
+            type="button"
+            onClick={() => setSubStatusFilter('all')}
+            className={`text-left bg-white rounded-xl border p-4 transition-colors cursor-pointer ${
+              subStatusFilter === 'all'
+                ? 'border-orange-400 ring-1 ring-orange-200'
+                : 'border-slate-200 hover:border-orange-300'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">Total Subcategories</span>
+              <div className="w-8 h-8 rounded-lg bg-orange-50 flex items-center justify-center">
+                <Layers className="w-4 h-4 text-orange-600" />
+              </div>
+            </div>
+            <p className="font-display font-bold text-slate-900 text-2xl mt-2 tabular-nums">
+              {totalSubcategories}
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              {subParentFilter === 'all'
+                ? 'Across all parent categories'
+                : `Under ${
+                    state.categories.find((c) => c.id === subParentFilter)?.name.en ??
+                    'selected category'
+                  }`}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubStatusFilter('active')}
+            className={`text-left bg-white rounded-xl border p-4 transition-colors cursor-pointer ${
+              subStatusFilter === 'active'
+                ? 'border-emerald-400 ring-1 ring-emerald-200'
+                : 'border-slate-200 hover:border-emerald-300'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">Active</span>
+              <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              </div>
+            </div>
+            <p className="font-display font-bold text-slate-900 text-2xl mt-2 tabular-nums">
+              {activeSubCount}
+            </p>
+            <p className="text-xs text-emerald-700 mt-1 tabular-nums">
+              {activeSubPct}% available for selection
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubStatusFilter('inactive')}
+            className={`text-left bg-white rounded-xl border p-4 transition-colors cursor-pointer ${
+              subStatusFilter === 'inactive'
+                ? 'border-rose-400 ring-1 ring-rose-200'
+                : 'border-slate-200 hover:border-rose-300'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">Inactive</span>
+              <div className="w-8 h-8 rounded-lg bg-rose-50 flex items-center justify-center">
+                <PauseCircle className="w-4 h-4 text-rose-600" />
+              </div>
+            </div>
+            <p className="font-display font-bold text-slate-900 text-2xl mt-2 tabular-nums">
+              {inactiveSubCount}
+            </p>
+            <p className="text-xs text-slate-500 mt-1">Hidden from User Side</p>
+          </button>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center gap-3">
           <label className="text-xs font-medium text-slate-600 flex items-center gap-2">
             <span>Parent Category:</span>
             <select
+              aria-label="Filter subcategories by parent category"
               value={subParentFilter}
               onChange={(e) => setSubParentFilter(e.target.value)}
               className="px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white font-medium"
             >
-              <option value="all">All Main Categories</option>
+              <option value="all">All Categories</option>
               {state.categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name.en}
@@ -747,6 +919,16 @@ export const PlatformShopConfig: React.FC<{
               ))}
             </select>
           </label>
+          <select
+            aria-label="Filter subcategories by status"
+            value={subStatusFilter}
+            onChange={(e) => setSubStatusFilter(e.target.value as 'all' | ActiveStatus)}
+            className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg bg-white"
+          >
+            <option value="all">All Statuses</option>
+            <option value="active">Active Only</option>
+            <option value="inactive">Inactive Only</option>
+          </select>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
@@ -754,11 +936,10 @@ export const PlatformShopConfig: React.FC<{
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
                 <tr>
-                  <th className="px-4 py-3 font-semibold">Subcategory ID</th>
+                  <th className="px-4 py-3 font-semibold">Subcategory</th>
                   <th className="px-4 py-3 font-semibold">Parent Category</th>
-                  <th className="px-4 py-3 font-semibold">English</th>
-                  <th className="px-4 py-3 font-semibold">Chinese</th>
-                  <th className="px-4 py-3 font-semibold">Khmer</th>
+                  <th className="px-4 py-3 font-semibold">Chinese (中文)</th>
+                  <th className="px-4 py-3 font-semibold">Khmer (ខ្មែរ)</th>
                   <th className="px-4 py-3 font-semibold text-center">Order</th>
                   <th className="px-4 py-3 font-semibold text-right">Merchants</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
@@ -773,12 +954,34 @@ export const PlatformShopConfig: React.FC<{
                   ).length;
                   return (
                     <tr key={sub.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-mono text-slate-500">{sub.id}</td>
-                      <td className="px-4 py-3 font-medium text-slate-700">
-                        {parent?.name.en ?? sub.parentCategoryId}
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className={`w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center shrink-0 ${
+                              sub.imageUrl
+                                ? 'bg-slate-100 border border-slate-200'
+                                : sub.icon
+                                ? 'bg-orange-50 text-orange-600'
+                                : 'bg-slate-50 border border-dashed border-slate-200 text-slate-400'
+                            }`}
+                          >
+                            <CategoryVisual
+                              icon={sub.icon}
+                              imageUrl={sub.imageUrl}
+                              alt={sub.name.en}
+                              iconClassName="w-4 h-4"
+                              emptyFallback={
+                                <span className="text-[10px] font-medium">—</span>
+                              }
+                            />
+                          </div>
+                          <span className="font-semibold text-slate-900">
+                            {sub.name.en}
+                          </span>
+                        </div>
                       </td>
-                      <td className="px-4 py-3 font-semibold text-slate-900">
-                        {sub.name.en}
+                      <td className="px-4 py-3 font-medium text-slate-700">
+                        {parent?.name.en ?? '—'}
                       </td>
                       <td className="px-4 py-3 text-slate-700">{sub.name.zh}</td>
                       <td className="px-4 py-3 text-slate-700">{sub.name.km}</td>
@@ -814,6 +1017,7 @@ export const PlatformShopConfig: React.FC<{
                           <button
                             type="button"
                             onClick={() => openSubDrawer(sub)}
+                            aria-label={`Edit ${sub.name.en}`}
                             className="px-2.5 py-1 rounded-md border border-slate-200 hover:bg-slate-100 text-slate-700 font-medium cursor-pointer"
                           >
                             Edit
@@ -872,14 +1076,17 @@ export const PlatformShopConfig: React.FC<{
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <form onSubmit={handleSaveSub} className="p-6 space-y-4">
+              <form
+                onSubmit={handleSaveSub}
+                className="p-6 flex-1 overflow-y-auto space-y-4"
+              >
                 {subError && (
                   <p className="text-xs font-medium text-rose-700 bg-rose-50 px-3 py-2 rounded-lg">
                     {subError}
                   </p>
                 )}
                 <label className="block text-xs font-medium text-slate-700">
-                  Parent Main Category *
+                  Parent Category *
                   <select
                     value={subParentId}
                     onChange={(e) => setSubParentId(e.target.value)}
@@ -887,7 +1094,7 @@ export const PlatformShopConfig: React.FC<{
                   >
                     {state.categories.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name.en} ({c.id})
+                        {c.name.en}
                       </option>
                     ))}
                   </select>
@@ -903,7 +1110,7 @@ export const PlatformShopConfig: React.FC<{
                   />
                 </label>
                 <label className="block text-xs font-medium text-slate-700">
-                  Chinese Name
+                  Chinese Name (中文)
                   <input
                     type="text"
                     value={subZh}
@@ -912,7 +1119,7 @@ export const PlatformShopConfig: React.FC<{
                   />
                 </label>
                 <label className="block text-xs font-medium text-slate-700">
-                  Khmer Name
+                  Khmer Name (ខ្មែរ)
                   <input
                     type="text"
                     value={subKm}
@@ -920,6 +1127,15 @@ export const PlatformShopConfig: React.FC<{
                     className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
                   />
                 </label>
+                <CategoryVisualPicker
+                  label="Subcategory Icon or Image"
+                  icon={subIcon}
+                  imageUrl={subImageUrl}
+                  onChange={({ icon, imageUrl }) => {
+                    setSubIcon(icon);
+                    setSubImageUrl(imageUrl);
+                  }}
+                />
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block text-xs font-medium text-slate-700">
                     Display Order
@@ -943,12 +1159,21 @@ export const PlatformShopConfig: React.FC<{
                     </select>
                   </label>
                 </div>
-                <button
-                  type="submit"
-                  className="w-full py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-semibold cursor-pointer"
-                >
-                  Save Subcategory
-                </button>
+                <div className="pt-2 flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSubDrawerOpen(false)}
+                    className="flex-1 py-2.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-semibold cursor-pointer"
+                  >
+                    Save Subcategory
+                  </button>
+                </div>
               </form>
             </div>
           </div>
@@ -985,7 +1210,7 @@ export const PlatformShopConfig: React.FC<{
                       )
                       .map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.name.en} ({s.id})
+                          {s.name.en}
                         </option>
                       ))}
                   </select>
