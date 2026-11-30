@@ -119,13 +119,17 @@ export const CategoryVisual: React.FC<{
   const [imgFailed, setImgFailed] = useState(false);
 
   if (imageUrl && !imgFailed) {
+    const isIconAsset =
+      imageUrl.startsWith('data:image/svg+xml') ||
+      imageUrl.startsWith('data:image/x-icon') ||
+      /\.(svg|ico)(\?.*)?$/i.test(imageUrl);
     return (
       <img
         src={imageUrl}
         alt={alt}
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
-        className={imgClassName}
+        className={isIconAsset ? 'w-full h-full object-contain p-1' : imgClassName}
       />
     );
   }
