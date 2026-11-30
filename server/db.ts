@@ -8,6 +8,7 @@ import type {
   AdminAccount,
   AuditLog,
   Booking,
+  CommunityComment,
   CommunityPost,
   CommunityReport,
   DailyCheckinConfig,
@@ -50,6 +51,8 @@ import type {
   TransactionRecord,
   UserAccount,
   UserNotification,
+  UserPreferences,
+  UserRecentlyViewedItem,
   Voucher,
 } from '../src/types/topgo';
 
@@ -171,6 +174,55 @@ export class TopGoDatabase {
 
       CREATE INDEX IF NOT EXISTS idx_audit_timestamp
         ON audit_logs (timestamp DESC);
+
+      CREATE TABLE IF NOT EXISTS user_sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS community_likes (
+        post_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (post_id, user_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS community_comments (
+        id TEXT PRIMARY KEY,
+        post_id TEXT NOT NULL,
+        parent_comment_id TEXT,
+        author_type TEXT NOT NULL,
+        author_id TEXT NOT NULL,
+        author_name TEXT NOT NULL,
+        content TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_comments_post
+        ON community_comments (post_id, created_at ASC);
+
+      CREATE TABLE IF NOT EXISTS user_recently_viewed (
+        user_id TEXT NOT NULL,
+        merchant_id TEXT NOT NULL,
+        viewed_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, merchant_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS user_checkins (
+        user_id TEXT NOT NULL,
+        checkin_date TEXT NOT NULL,
+        points_awarded INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, checkin_date)
+      );
+
+      CREATE TABLE IF NOT EXISTS user_preferences (
+        user_id TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
     `);
   }
 
@@ -781,12 +833,200 @@ export class TopGoDatabase {
         .filter((l) => l.status === 'active')
         .sort((a, b) => a.displayOrder - b.displayOrder),
       pointsRules: this.listCollection<PointsRule>('pointsRules').filter((r) => r.status === 'active'),
+      rewardsCatalog: this.listCollection<RewardItem>('rewardsCatalog'),
       dailyCheckinConfig: this.getSingleton<DailyCheckinConfig>(
         'dailyCheckinConfig',
         INITIAL_TOPGO_STATE.dailyCheckinConfig
       ),
       referralConfig: this.getSingleton<ReferralConfig>('referralConfig', INITIAL_TOPGO_STATE.referralConfig),
     };
+  }
+
+  public isPostLikedByUser(postId: string, userId: string): boolean {
+    const row = this.db
+      .prepare('SELECT 1 FROM community_likes WHERE post_id = ? AND user_id = ?')
+      .get(postId, userId);
+    return Boolean(row);
+  }
+
+  public listLikedPostIdsForUser(userId: string): Set<string> {
+    const rows = this.db
+      .prepare('SELECT post_id FROM community_likes WHERE user_id = ?')
+      .all(userId) as { post_id: string }[];
+    return new Set(rows.map((r) => r.post_id));
+  }
+
+  public togglePostLike(postId: string, userId: string): { post: CommunityPost; liked: boolean } {
+    this.db.exec('BEGIN');
+    try {
+      const post = this.getEntity<CommunityPost>('communityPosts', postId);
+      if (!post) throw new Error('Community post not found');
+      const existing = this.db
+        .prepare('SELECT 1 FROM community_likes WHERE post_id = ? AND user_id = ?')
+        .get(postId, userId);
+      let liked: boolean;
+      let nextLikes: number;
+      if (existing) {
+        this.db.prepare('DELETE FROM community_likes WHERE post_id = ? AND user_id = ?').run(postId, userId);
+        liked = false;
+        nextLikes = Math.max(0, post.likesCount - 1);
+      } else {
+        this.db
+          .prepare('INSERT INTO community_likes (post_id, user_id, created_at) VALUES (?, ?, ?)')
+          .run(postId, userId, nowTimestamp());
+        liked = true;
+        nextLikes = post.likesCount + 1;
+      }
+      const updated: CommunityPost = { ...post, likesCount: nextLikes, likedByCurrentUser: liked };
+      this.upsertEntity('communityPosts', updated, {
+        status: updated.status,
+        parentId: updated.merchantId ?? updated.authorId,
+      });
+      this.db.exec('COMMIT');
+      return { post: updated, liked };
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  public listPostComments(postId: string): CommunityComment[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, post_id as postId, parent_comment_id as parentCommentId, author_type as authorType,
+                author_id as authorId, author_name as authorName, content, created_at as createdAt
+         FROM community_comments WHERE post_id = ? ORDER BY rowid ASC`
+      )
+      .all(postId) as Array<{
+      id: string;
+      postId: string;
+      parentCommentId: string | null;
+      authorType: 'user' | 'merchant';
+      authorId: string;
+      authorName: string;
+      content: string;
+      createdAt: string;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      postId: r.postId,
+      parentCommentId: r.parentCommentId ?? undefined,
+      authorType: r.authorType,
+      authorId: r.authorId,
+      authorName: r.authorName,
+      content: r.content,
+      createdAt: r.createdAt,
+    }));
+  }
+
+  public addPostComment(params: {
+    postId: string;
+    parentCommentId?: string;
+    authorType: 'user' | 'merchant';
+    authorId: string;
+    authorName: string;
+    content: string;
+  }): { comment: CommunityComment; post: CommunityPost } {
+    this.db.exec('BEGIN');
+    try {
+      const post = this.getEntity<CommunityPost>('communityPosts', params.postId);
+      if (!post) throw new Error('Community post not found');
+      if (params.parentCommentId) {
+        const parent = this.db
+          .prepare('SELECT id FROM community_comments WHERE id = ? AND post_id = ?')
+          .get(params.parentCommentId, params.postId);
+        if (!parent) throw new Error('Parent comment not found on this post');
+      }
+      const comment: CommunityComment = {
+        id: generateId('ccmt'),
+        postId: params.postId,
+        parentCommentId: params.parentCommentId,
+        authorType: params.authorType,
+        authorId: params.authorId,
+        authorName: params.authorName,
+        content: params.content.trim(),
+        createdAt: nowTimestamp(),
+      };
+      this.db
+        .prepare(
+          `INSERT INTO community_comments (id, post_id, parent_comment_id, author_type, author_id, author_name, content, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          comment.id,
+          comment.postId,
+          comment.parentCommentId ?? null,
+          comment.authorType,
+          comment.authorId,
+          comment.authorName,
+          comment.content,
+          comment.createdAt
+        );
+      const updatedPost: CommunityPost = { ...post, commentsCount: post.commentsCount + 1 };
+      this.upsertEntity('communityPosts', updatedPost, {
+        status: updatedPost.status,
+        parentId: updatedPost.merchantId ?? updatedPost.authorId,
+      });
+      this.db.exec('COMMIT');
+      return { comment, post: updatedPost };
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  public getUserPreferences(userId: string): UserPreferences {
+    const defaults: UserPreferences = {
+      bookingUpdates: true,
+      dealUpdates: true,
+      communityUpdates: true,
+      platformAnnouncements: true,
+      profileVisibility: 'public',
+      showSavedInProfile: true,
+      showActivityStats: true,
+    };
+    const row = this.db
+      .prepare('SELECT payload FROM user_preferences WHERE user_id = ?')
+      .get(userId) as { payload: string } | undefined;
+    return row ? { ...defaults, ...(JSON.parse(row.payload) as Partial<UserPreferences>) } : defaults;
+  }
+
+  public setUserPreferences(userId: string, updates: Partial<UserPreferences>): UserPreferences {
+    const next = { ...this.getUserPreferences(userId), ...updates };
+    this.db
+      .prepare(
+        `INSERT INTO user_preferences (user_id, payload, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`
+      )
+      .run(userId, JSON.stringify(next), nowTimestamp());
+    return next;
+  }
+
+  public recordRecentlyViewed(userId: string, merchantId: string): UserRecentlyViewedItem[] {
+    this.db
+      .prepare(
+        `INSERT INTO user_recently_viewed (user_id, merchant_id, viewed_at) VALUES (?, ?, ?)
+         ON CONFLICT(user_id, merchant_id) DO UPDATE SET viewed_at = excluded.viewed_at`
+      )
+      .run(userId, merchantId, nowTimestamp());
+    return this.listRecentlyViewed(userId);
+  }
+
+  public listRecentlyViewed(userId: string): UserRecentlyViewedItem[] {
+    const rows = this.db
+      .prepare(
+        `SELECT merchant_id, viewed_at
+         FROM user_recently_viewed WHERE user_id = ? ORDER BY viewed_at DESC LIMIT 20`
+      )
+      .all(userId) as Array<{ merchant_id: string; viewed_at: string }>;
+    return rows.map((r) => ({ merchantId: r.merchant_id, viewedAt: r.viewed_at }));
+  }
+
+  public listUserCheckinDates(userId: string): string[] {
+    const rows = this.db
+      .prepare('SELECT checkin_date FROM user_checkins WHERE user_id = ? ORDER BY checkin_date DESC')
+      .all(userId) as { checkin_date: string }[];
+    return rows.map((r) => r.checkin_date);
   }
 
   public adjustUserPoints(

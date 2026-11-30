@@ -1,6 +1,8 @@
 import {
   ExploreFilterState,
+  FeaturedShop,
   GroupDeal,
+  HomepageBanner,
   Language,
   Merchant,
   MerchantTag,
@@ -12,6 +14,54 @@ import {
   ShopSubcategory,
   SortingConfig,
 } from '../types/topgo';
+
+export const CITY_COORDINATES: Record<string, { lat: number; lng: number }> = {
+  'Phnom Penh': { lat: 11.5564, lng: 104.9282 },
+  'Siem Reap': { lat: 13.3633, lng: 103.8564 },
+  Sihanoukville: { lat: 10.6275, lng: 103.5221 },
+};
+
+export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Number((R * c).toFixed(2));
+}
+
+export function getMerchantDistanceKm(
+  merchant: Merchant,
+  userCoords?: { lat: number; lng: number } | null
+): number {
+  if (!userCoords) return merchant.distanceKm;
+  return haversineKm(userCoords.lat, userCoords.lng, merchant.lat, merchant.lng);
+}
+
+export function isBannerLive(banner: HomepageBanner, today = new Date().toISOString().slice(0, 10)): boolean {
+  if (banner.status !== 'active') return false;
+  if (banner.startDate && today < banner.startDate) return false;
+  if (banner.endDate && today > banner.endDate) return false;
+  return true;
+}
+
+export function isFeaturedShopLive(fs: FeaturedShop, today = new Date().toISOString().slice(0, 10)): boolean {
+  if (fs.status !== 'active') return false;
+  if (fs.startDate && today < fs.startDate) return false;
+  if (fs.endDate && today > fs.endDate) return false;
+  return true;
+}
+
+export function computeWordCount(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  // Count whitespace-delimited words plus CJK/Khmer non-space characters sensibly
+  const latinWords = trimmed.split(/\s+/).filter(Boolean);
+  return latinWords.length;
+}
 
 export interface PublicMerchantReviewTag {
   keyword: string;
@@ -177,6 +227,7 @@ export function filterAndSortMerchants(params: {
   sortingOptions: SortingConfig[];
   recommendationSettings: RecommendationSettings;
   filters: ExploreFilterState;
+  userCoordinates?: { lat: number; lng: number } | null;
 }): Merchant[] {
   const {
     merchants,
@@ -189,6 +240,7 @@ export function filterAndSortMerchants(params: {
     sortingOptions,
     recommendationSettings,
     filters,
+    userCoordinates,
   } = params;
 
   const activeCategoryIds = new Set(
@@ -231,7 +283,8 @@ export function filterAndSortMerchants(params: {
       return false;
     }
 
-    if (m.distanceKm > filters.maxDistanceKm) {
+    const distKm = getMerchantDistanceKm(m, userCoordinates);
+    if (distKm > filters.maxDistanceKm) {
       return false;
     }
 
@@ -303,8 +356,15 @@ export function filterAndSortMerchants(params: {
 
   return [...filtered].sort((a, b) => {
     switch (filters.sortKey) {
-      case 'nearest':
-        return (a.distanceKm - b.distanceKm) * (activeSortConfig ? directionMultiplier : 1);
+      case 'nearest': {
+        const distA = getMerchantDistanceKm(a, userCoordinates);
+        const distB = getMerchantDistanceKm(b, userCoordinates);
+        return (distA - distB) * (activeSortConfig ? directionMultiplier : 1);
+      }
+      case 'price_asc':
+        return a.avgPriceUsd - b.avgPriceUsd;
+      case 'price_desc':
+        return b.avgPriceUsd - a.avgPriceUsd;
       case 'top_rated':
         if (b.rating !== a.rating) {
           return (a.rating - b.rating) * (activeSortConfig ? directionMultiplier : -1);

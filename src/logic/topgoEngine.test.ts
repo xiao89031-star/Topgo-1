@@ -5,10 +5,15 @@ import {
   checkSubcategoryDeletionGuard,
   computePublicReviewTagsForMerchant,
   computeRecommendedMerchants,
+  computeWordCount,
   filterAndSortMerchants,
   generateWhyThisSummary,
   getActiveFilterCount,
   getInvalidSubcategoriesForNewMainCategory,
+  getMerchantDistanceKm,
+  haversineKm,
+  isBannerLive,
+  isFeaturedShopLive,
   runAskAiDiscovery,
   validateSubcategoryName,
 } from './topgoEngine';
@@ -195,4 +200,57 @@ test('generateWhyThisSummary and runAskAiDiscovery stay grounded in live data', 
   });
   assert.ok(aiRes.recommendedMerchants.length > 0);
   assert.equal(aiRes.recommendedMerchants[0].merchant.mainCategoryId, 'cat_coffee');
+});
+
+test('haversineKm and price_asc/price_desc sorting compute accurate distances and ordering', () => {
+  const brown = INITIAL_TOPGO_STATE.merchants.find((m) => m.id === 'm_brown')!;
+  const samePoint = haversineKm(brown.lat, brown.lng, brown.lat, brown.lng);
+  assert.equal(samePoint, 0);
+  assert.equal(getMerchantDistanceKm(brown, { lat: brown.lat, lng: brown.lng }), 0);
+
+  const asc = filterAndSortMerchants({
+    merchants: INITIAL_TOPGO_STATE.merchants,
+    categories: INITIAL_TOPGO_STATE.categories,
+    subcategories: INITIAL_TOPGO_STATE.subcategories,
+    reviews: INITIAL_TOPGO_STATE.reviews,
+    reviewTags: INITIAL_TOPGO_STATE.reviewTags,
+    merchantTags: INITIAL_TOPGO_STATE.merchantTags,
+    paymentMethods: INITIAL_TOPGO_STATE.paymentMethods,
+    sortingOptions: INITIAL_TOPGO_STATE.sortingOptions,
+    recommendationSettings: INITIAL_TOPGO_STATE.recommendationSettings,
+    filters: { ...defaultFilters, maxDistanceKm: 25, sortKey: 'price_asc' },
+  });
+  assert.ok(asc.length > 2);
+  for (let i = 1; i < asc.length; i++) {
+    assert.ok(asc[i].avgPriceUsd >= asc[i - 1].avgPriceUsd);
+  }
+
+  const desc = filterAndSortMerchants({
+    merchants: INITIAL_TOPGO_STATE.merchants,
+    categories: INITIAL_TOPGO_STATE.categories,
+    subcategories: INITIAL_TOPGO_STATE.subcategories,
+    reviews: INITIAL_TOPGO_STATE.reviews,
+    reviewTags: INITIAL_TOPGO_STATE.reviewTags,
+    merchantTags: INITIAL_TOPGO_STATE.merchantTags,
+    paymentMethods: INITIAL_TOPGO_STATE.paymentMethods,
+    sortingOptions: INITIAL_TOPGO_STATE.sortingOptions,
+    recommendationSettings: INITIAL_TOPGO_STATE.recommendationSettings,
+    filters: { ...defaultFilters, maxDistanceKm: 25, sortKey: 'price_desc' },
+  });
+  for (let i = 1; i < desc.length; i++) {
+    assert.ok(desc[i].avgPriceUsd <= desc[i - 1].avgPriceUsd);
+  }
+});
+
+test('isBannerLive, isFeaturedShopLive, and computeWordCount enforce schedule and count rules', () => {
+  const banner = INITIAL_TOPGO_STATE.banners[0];
+  assert.equal(isBannerLive(banner, '2026-11-30'), true);
+  assert.equal(isBannerLive(banner, '2027-02-01'), false);
+
+  const fs = INITIAL_TOPGO_STATE.featuredShops[0];
+  assert.equal(isFeaturedShopLive(fs, '2026-11-30'), true);
+  assert.equal(isFeaturedShopLive({ ...fs, status: 'inactive' }, '2026-11-30'), false);
+
+  assert.equal(computeWordCount('  Hello   Phnom Penh '), 3);
+  assert.equal(computeWordCount('   '), 0);
 });

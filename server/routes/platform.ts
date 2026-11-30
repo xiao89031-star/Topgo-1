@@ -55,7 +55,10 @@ import {
   createAuthMiddleware,
   hasAnyClaimedAdminPassword,
   isEnvPasscodeConfigured,
+  maskEmail,
+  maskPhone,
   resolveAdminFromToken,
+  resolveUserFromToken,
   revokeAdminSession,
   sanitizeUserForAdmin,
   setAdminPassword,
@@ -69,7 +72,8 @@ import {
   nowTimestamp,
   todayIso,
 } from '../db';
-import { ALL_PERMISSION_KEYS, PERMISSION_CATALOG } from '../permissions';
+import { ALL_PERMISSION_KEYS, PERMISSION_CATALOG, hasPermission } from '../permissions';
+import { createAppRouter } from './app';
 
 function swapOrder<T extends { id: string }>(
   items: T[],
@@ -197,49 +201,30 @@ export function createApiRouter(db: TopGoDatabase): express.Router {
   // 2. SHARED CONSUMER APIS (User App & Merchant CMS)
   // =========================================================================
 
-  router.get('/bootstrap', (_req, res) => {
+  router.get('/bootstrap', (req, res) => {
     const state = db.getFullState();
-    // Never expose raw user PII or admin password hashes in public bootstrap
-    res.json({ state });
-  });
+    const authHeader = req.headers.authorization;
+    const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+    const admin = token ? resolveAdminFromToken(db, token) : null;
+    const user = token ? resolveUserFromToken(db, token) : null;
+    const adminCanReadPii = Boolean(admin && hasPermission(admin.permissions, 'users.pii.read'));
 
-  router.get('/app/config', (_req, res) => {
-    res.json(db.getPublicAppConfig());
-  });
-
-  router.get('/app/deals', (_req, res) => {
-    res.json({ deals: db.getPublicAppDeals() });
-  });
-
-  router.get('/app/products', (_req, res) => {
-    const activeMerchantIds = new Set(
-      db
-        .listCollection<Merchant>('merchants')
-        .filter((m) => m.status === 'active')
-        .map((m) => m.id)
-    );
-    const products = db
-      .listCollection<Product>('products')
-      .filter((p) => p.status === 'published' && activeMerchantIds.has(p.merchantId));
-    res.json({ products });
-  });
-
-  router.get('/app/community', (_req, res) => {
-    const activeMerchantIds = new Set(
-      db
-        .listCollection<Merchant>('merchants')
-        .filter((m) => m.status === 'active')
-        .map((m) => m.id)
-    );
-    const posts = db.listCollection<CommunityPost>('communityPosts').filter((p) => {
-      if (p.status !== 'published') return false;
-      if (p.authorType === 'merchant' && p.merchantId && !activeMerchantIds.has(p.merchantId)) {
-        return false;
+    const sanitizedUsers = state.users.map((u) => {
+      if (adminCanReadPii || (user && user.id === u.id)) {
+        return { ...u, piiMasked: false };
       }
-      return true;
+      return {
+        ...u,
+        email: maskEmail(u.email),
+        phone: maskPhone(u.phone),
+        piiMasked: true,
+      };
     });
-    res.json({ posts });
+
+    res.json({ state: { ...state, users: sanitizedUsers } });
   });
+
+  router.use('/app', createAppRouter(db));
 
   router.get('/merchant/shops/:shopId/allowed-categories', (req, res) => {
     const merchant = db.getEntity<Merchant>('merchants', req.params.shopId);

@@ -11,6 +11,7 @@ import {
   AuditLog,
   Booking,
   BookingStatus,
+  CommunityPost,
   FeaturedShop,
   FilterConfig,
   GroupDeal,
@@ -25,7 +26,9 @@ import {
   MerchantStaff,
   MerchantTag,
   PaymentMethod,
+  PlatformNotificationDispatch,
   PlatformSettings,
+  PointsTransaction,
   RecommendationSettings,
   Review,
   ReviewTag,
@@ -33,6 +36,11 @@ import {
   ShopSubcategory,
   SortingConfig,
   TopGoState,
+  UserAccount,
+  UserCoordinates,
+  UserNotification,
+  UserPreferences,
+  UserRecentlyViewedItem,
   Voucher,
 } from '../types/topgo';
 
@@ -40,13 +48,49 @@ import {
   type AdminSessionUser,
   apiRequest,
   setInMemoryAuthToken,
+  setInMemoryUserToken,
+  userApiRequest,
 } from '../services/platformApi';
+
+export interface UserMeData {
+  user: UserAccount;
+  preferences: UserPreferences;
+  recentlyViewed: UserRecentlyViewedItem[];
+  checkinDates: string[];
+  bookings: Booking[];
+  vouchers: Voucher[];
+  pointsTransactions: PointsTransaction[];
+  notifications: UserNotification[];
+  platformAnnouncements: PlatformNotificationDispatch[];
+  myCommunityPosts: CommunityPost[];
+  myReviews: Review[];
+}
+
+export interface UserAuthAccountSummary {
+  id: string;
+  name: string;
+  city: string;
+  language: Language;
+  membershipLevelId: string;
+}
 
 interface TopGoContextValue {
   adminSession: { token: string; admin: AdminSessionUser } | null;
   setAdminAuth: (token: string, admin: AdminSessionUser) => void;
   logoutAdmin: () => Promise<void>;
   hasAdminPermission: (perm: string) => boolean;
+  userSession: { token: string; user: UserAccount } | null;
+  userAuthAccounts: UserAuthAccountSummary[];
+  userMeData: UserMeData | null;
+  userCoordinates: UserCoordinates | null;
+  setUserCoordinates: (coords: UserCoordinates | null) => void;
+  communityFeedPosts: CommunityPost[];
+  userClaimedDealCounts: Record<string, number>;
+  loginAsUser: (userId: string) => Promise<{ ok: boolean; error?: string }>;
+  logoutUser: () => Promise<void>;
+  refreshUserMe: (tokenOverride?: string | null) => Promise<void>;
+  refreshCommunityFeed: (tokenOverride?: string | null) => Promise<void>;
+  refreshDealsMeta: (tokenOverride?: string | null) => Promise<void>;
   backendHydrated: boolean;
   backendError: string | null;
   refreshFromBackend: () => Promise<void>;
@@ -137,8 +181,12 @@ interface TopGoContextValue {
   saveGroupDeal: (deal: Omit<GroupDeal, 'id'> & { id?: string }) => void;
   toggleGroupDealStatus: (id: string) => void;
 
-  // User Actions: Bookings, Deal Purchase, Vouchers, Reviews, Saved Shops
+  // User Actions: Bookings, Deal Purchase, Vouchers, Reviews, Saved Shops, Preferences, Check-in, Rewards
   createBooking: (booking: Omit<Booking, 'id' | 'status' | 'createdAt'>) => Booking;
+  createBookingAsync: (
+    booking: Omit<Booking, 'id' | 'status' | 'createdAt'>
+  ) => Promise<{ ok: boolean; booking?: Booking; error?: string }>;
+  cancelUserBooking: (bookingId: string, reason?: string) => Promise<{ ok: boolean; error?: string }>;
   updateBookingStatus: (
     bookingId: string,
     status: BookingStatus,
@@ -146,6 +194,10 @@ interface TopGoContextValue {
   ) => void;
 
   purchaseGroupDeal: (dealId: string, paymentMethodId: string) => Voucher | null;
+  claimDeal: (
+    dealId: string,
+    paymentMethodId: string
+  ) => Promise<{ ok: boolean; voucher?: Voucher; error?: string; code?: string }>;
   claimShopVoucher: (merchantId: string, title: string, discountLabel: string) => Voucher;
   redeemVoucher: (voucherId: string) => boolean;
 
@@ -155,12 +207,36 @@ interface TopGoContextValue {
     comment: string;
     keywords: string[];
   }) => Review;
+  submitReviewAsync: (params: {
+    merchantId: string;
+    rating: number;
+    comment: string;
+    keywords: string[];
+  }) => Promise<{ ok: boolean; review?: Review; error?: string }>;
   replyToReview: (reviewId: string, reply: string) => void;
   moderateReview: (reviewId: string, status: Review['status']) => void;
   reportReview: (reviewId: string, reason: string) => void;
 
   toggleSavedShop: (merchantId: string) => void;
-  updateCurrentUserProfile: (updates: { name?: string; email?: string; phone?: string; city?: string }) => void;
+  updateCurrentUserProfile: (updates: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    city?: string;
+    language?: Language;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  updateUserPreferences: (
+    updates: Partial<UserPreferences>
+  ) => Promise<{ ok: boolean; error?: string }>;
+  recordShopViewed: (merchantId: string) => Promise<void>;
+  performDailyCheckin: () => Promise<{
+    ok: boolean;
+    awardedPoints?: number;
+    streak?: number;
+    error?: string;
+    code?: string;
+  }>;
+  redeemReward: (rewardId: string) => Promise<{ ok: boolean; error?: string; code?: string }>;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
 
@@ -259,6 +335,14 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [selectedCity, setSelectedCity] = useState<string>('Phnom Penh');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [adminSession, setAdminSession] = useState<{ token: string; admin: AdminSessionUser } | null>(null);
+  const [userSession, setUserSession] = useState<{ token: string; user: UserAccount } | null>(null);
+  const [userAuthAccounts, setUserAuthAccounts] = useState<UserAuthAccountSummary[]>([]);
+  const [userMeData, setUserMeData] = useState<UserMeData | null>(null);
+  const [userCoordinates, setUserCoordinates] = useState<UserCoordinates | null>(null);
+  const [communityFeedPosts, setCommunityFeedPosts] = useState<CommunityPost[]>(
+    () => INITIAL_TOPGO_STATE.communityPosts.filter((p) => p.status === 'published')
+  );
+  const [userClaimedDealCounts, setUserClaimedDealCounts] = useState<Record<string, number>>({});
   const [backendHydrated, setBackendHydrated] = useState<boolean>(false);
   const [backendError, setBackendError] = useState<string | null>(null);
 
@@ -266,10 +350,49 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setToastMessage(msg);
   };
 
+  const refreshCommunityFeed = async (tokenOverride?: string | null) => {
+    const res = await userApiRequest<{ posts: CommunityPost[] }>('/api/app/community', {
+      token: tokenOverride,
+    });
+    if (res.ok && res.data?.posts) {
+      setCommunityFeedPosts(res.data.posts);
+    }
+  };
+
+  const refreshDealsMeta = async (tokenOverride?: string | null) => {
+    const res = await userApiRequest<{ deals: GroupDeal[]; userClaimedCounts: Record<string, number> }>(
+      '/api/app/deals',
+      { token: tokenOverride }
+    );
+    if (res.ok && res.data?.userClaimedCounts) {
+      setUserClaimedDealCounts(res.data.userClaimedCounts);
+    }
+  };
+
+  const refreshUserMe = async (tokenOverride?: string | null) => {
+    const res = await userApiRequest<UserMeData>('/api/app/me', { token: tokenOverride });
+    if (res.ok && res.data) {
+      setUserMeData(res.data);
+      const authedUser = res.data.user;
+      setUserSession((prev) => (prev ? { ...prev, user: authedUser } : prev));
+      setState((prev) => ({
+        ...prev,
+        currentUserId: authedUser.id,
+        users: prev.users.map((u) => (u.id === authedUser.id ? authedUser : u)),
+      }));
+    }
+  };
+
   const refreshFromBackend = async () => {
     const res = await apiRequest<{ state: TopGoState }>('/api/bootstrap');
     if (res.ok && res.data?.state) {
-      setState(res.data.state);
+      setState((prev) => {
+        const nextState = res.data!.state;
+        return {
+          ...nextState,
+          currentUserId: userSession?.user.id ?? prev.currentUserId ?? nextState.currentUserId,
+        };
+      });
       setBackendError(null);
     } else if (res.error) {
       setBackendError(res.error);
@@ -277,8 +400,79 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setBackendHydrated(true);
   };
 
+  const loginAsUser = async (userId: string): Promise<{ ok: boolean; error?: string }> => {
+    const res = await apiRequest<{ token: string; user: UserAccount }>('/api/app/auth/session', {
+      method: 'POST',
+      body: { userId },
+    });
+    if (!res.ok || !res.data) {
+      return { ok: false, error: res.error ?? 'Failed to sign in.' };
+    }
+    const { token, user } = res.data;
+    setInMemoryUserToken(token);
+    setUserSession({ token, user });
+    setSelectedCity(user.city);
+    setState((prev) => ({
+      ...prev,
+      currentUserId: user.id,
+      users: prev.users.map((u) => (u.id === user.id ? user : u)),
+    }));
+    await Promise.all([
+      refreshUserMe(token),
+      refreshCommunityFeed(token),
+      refreshDealsMeta(token),
+    ]);
+    return { ok: true };
+  };
+
+  const logoutUser = async () => {
+    if (userSession?.token) {
+      await userApiRequest('/api/app/auth/logout', { method: 'POST', token: userSession.token });
+    }
+    setInMemoryUserToken(null);
+    setUserSession(null);
+    setUserMeData(null);
+    setUserClaimedDealCounts({});
+    await Promise.all([refreshCommunityFeed(null), refreshDealsMeta(null)]);
+  };
+
   useEffect(() => {
-    void refreshFromBackend();
+    let active = true;
+    const init = async () => {
+      await refreshFromBackend();
+      const [accRes, sessionRes] = await Promise.all([
+        apiRequest<{ accounts: UserAuthAccountSummary[] }>('/api/app/auth/accounts'),
+        apiRequest<{ token: string; user: UserAccount }>('/api/app/auth/session', {
+          method: 'POST',
+          body: { userId: 'u_dara' },
+        }),
+      ]);
+      if (!active) return;
+      if (accRes.ok && accRes.data?.accounts) {
+        setUserAuthAccounts(accRes.data.accounts);
+      }
+      if (sessionRes.ok && sessionRes.data) {
+        const { token, user } = sessionRes.data;
+        setInMemoryUserToken(token);
+        setUserSession({ token, user });
+        setState((prev) => ({
+          ...prev,
+          currentUserId: user.id,
+          users: prev.users.map((u) => (u.id === user.id ? user : u)),
+        }));
+        await Promise.all([
+          refreshUserMe(token),
+          refreshCommunityFeed(token),
+          refreshDealsMeta(token),
+        ]);
+      } else {
+        await Promise.all([refreshCommunityFeed(null), refreshDealsMeta(null)]);
+      }
+    };
+    void init();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const setAdminAuth = (token: string, admin: AdminSessionUser) => {
@@ -720,6 +914,21 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }));
     };
 
+    const createBookingAsync: TopGoContextValue['createBookingAsync'] = async (booking) => {
+      if (!userSession) {
+        return { ok: false, error: 'Please sign in to your TopGo account to book.' };
+      }
+      const res = await userApiRequest<{ booking: Booking }>('/api/app/bookings', {
+        method: 'POST',
+        body: booking,
+      });
+      if (!res.ok || !res.data?.booking) {
+        return { ok: false, error: res.error ?? 'Failed to submit booking.' };
+      }
+      await Promise.all([refreshFromBackend(), refreshUserMe()]);
+      return { ok: true, booking: res.data.booking };
+    };
+
     const createBooking: TopGoContextValue['createBooking'] = (booking) => {
       const created: Booking = {
         ...booking,
@@ -727,32 +936,27 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         status: 'pending',
         createdAt: nowStamp(),
       };
-      setState((prev) => {
-        const merchant = prev.merchants.find((m) => m.id === booking.merchantId);
-        return {
-          ...prev,
-          bookings: [created, ...prev.bookings],
-          notifications: [
-            {
-              id: makeId('notif'),
-              title: `Booking Requested — ${merchant?.name ?? 'Shop'}`,
-              body: `Table for ${created.guests} on ${created.date} at ${created.time} is awaiting merchant confirmation.`,
-              createdAt: 'Just now',
-              read: false,
-              type: 'booking',
-            },
-            ...prev.notifications,
-          ],
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            created.customerName,
-            'User App',
-            'Created Booking',
-            `${merchant?.name ?? booking.merchantId} (${created.date} ${created.time})`
-          ),
-        };
+      void createBookingAsync(booking).then((res) => {
+        if (!res.ok && res.error) {
+          showToast(res.error);
+        }
       });
       return created;
+    };
+
+    const cancelUserBooking: TopGoContextValue['cancelUserBooking'] = async (bookingId, reason) => {
+      if (!userSession) {
+        return { ok: false, error: 'Please sign in to cancel your booking.' };
+      }
+      const res = await userApiRequest<{ booking: Booking }>(`/api/app/bookings/${bookingId}/cancel`, {
+        method: 'PATCH',
+        body: { reason },
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error ?? 'Could not cancel booking.' };
+      }
+      await Promise.all([refreshFromBackend(), refreshUserMe()]);
+      return { ok: true };
     };
 
     const updateBookingStatus: TopGoContextValue['updateBookingStatus'] = (
@@ -760,6 +964,12 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       status,
       actorSystem
     ) => {
+      if (actorSystem === 'User App' && status === 'cancelled') {
+        void cancelUserBooking(bookingId).then((res) => {
+          if (!res.ok && res.error) showToast(res.error);
+        });
+        return;
+      }
       setState((prev) => {
         const booking = prev.bookings.find((b) => b.id === bookingId);
         if (!booking) return prev;
@@ -800,22 +1010,36 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
     };
 
+    const claimDeal: TopGoContextValue['claimDeal'] = async (dealId, paymentMethodId) => {
+      if (!userSession) {
+        return { ok: false, error: 'Please sign in to claim deals.' };
+      }
+      const res = await userApiRequest<{ voucher: Voucher; deal: GroupDeal }>(`/api/app/deals/${dealId}/claim`, {
+        method: 'POST',
+        body: { paymentMethodId },
+      });
+      if (!res.ok || !res.data?.voucher) {
+        return { ok: false, error: res.error ?? 'Could not claim deal.', code: res.code };
+      }
+      await Promise.all([refreshFromBackend(), refreshUserMe(), refreshDealsMeta()]);
+      return { ok: true, voucher: res.data.voucher };
+    };
+
     const purchaseGroupDeal: TopGoContextValue['purchaseGroupDeal'] = (
       dealId,
       paymentMethodId
     ) => {
       const deal = state.groupDeals.find((d) => d.id === dealId);
       if (!deal || deal.stock <= 0 || deal.status !== 'active') return null;
-      const user = state.users.find((u) => u.id === state.currentUserId) ?? state.users[0];
+      const user = userSession?.user ?? state.users.find((u) => u.id === state.currentUserId) ?? state.users[0];
       const discountPct = Math.round(
         ((deal.originalPrice - deal.dealPrice) / deal.originalPrice) * 100
       );
-      const code = `TG-${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Math.floor(
-        1000 + Math.random() * 9000
-      )}`;
-      const voucher: Voucher = {
+      const optimisticVoucher: Voucher = {
         id: makeId('vch'),
-        code,
+        code: `TG-${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Math.floor(
+          1000 + Math.random() * 9000
+        )}`,
         merchantId: deal.merchantId,
         dealId: deal.id,
         userId: user.id,
@@ -829,54 +1053,10 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         purchasedAt: todayDate(),
         type: 'group_deal',
       };
-
-      setState((prev) => {
-        const commRate = prev.platformSettings.commissionRatePercent / 100;
-        const commission = Number((deal.dealPrice * commRate).toFixed(2));
-        const netAmount = Number((deal.dealPrice - commission).toFixed(2));
-        return {
-          ...prev,
-          groupDeals: prev.groupDeals.map((d) =>
-            d.id === dealId ? { ...d, stock: d.stock - 1, soldCount: d.soldCount + 1 } : d
-          ),
-          vouchers: [voucher, ...prev.vouchers],
-          transactions: [
-            {
-              id: makeId('txn'),
-              merchantId: deal.merchantId,
-              userId: user.id,
-              type: 'deal_purchase',
-              amount: deal.dealPrice,
-              commission,
-              netAmount,
-              paymentMethodId,
-              status: 'completed',
-              createdAt: nowStamp(),
-              reference: code,
-            },
-            ...prev.transactions,
-          ],
-          notifications: [
-            {
-              id: makeId('notif'),
-              title: `Deal Purchased — ${voucher.code}`,
-              body: `Your voucher for "${deal.title}" is active until ${deal.validTo}.`,
-              createdAt: 'Just now',
-              read: false,
-              type: 'deal',
-            },
-            ...prev.notifications,
-          ],
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            user.name,
-            'User App',
-            'Purchased Group Deal',
-            `${deal.title} (${code})`
-          ),
-        };
+      void claimDeal(dealId, paymentMethodId).then((res) => {
+        if (!res.ok && res.error) showToast(res.error);
       });
-      return voucher;
+      return optimisticVoucher;
     };
 
     const claimShopVoucher: TopGoContextValue['claimShopVoucher'] = (
@@ -884,7 +1064,7 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       title,
       discountLabel
     ) => {
-      const user = state.users.find((u) => u.id === state.currentUserId) ?? state.users[0];
+      const user = userSession?.user ?? state.users.find((u) => u.id === state.currentUserId) ?? state.users[0];
       const voucher: Voucher = {
         id: makeId('vch'),
         code: `TG-SV-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -942,13 +1122,33 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return true;
     };
 
+    const submitReviewAsync: TopGoContextValue['submitReviewAsync'] = async ({
+      merchantId,
+      rating,
+      comment,
+      keywords,
+    }) => {
+      if (!userSession) {
+        return { ok: false, error: 'Please sign in to publish a review.' };
+      }
+      const res = await userApiRequest<{ review: Review }>('/api/app/reviews', {
+        method: 'POST',
+        body: { merchantId, rating, comment, keywords, language },
+      });
+      if (!res.ok || !res.data?.review) {
+        return { ok: false, error: res.error ?? 'Failed to publish review.' };
+      }
+      await Promise.all([refreshFromBackend(), refreshUserMe()]);
+      return { ok: true, review: res.data.review };
+    };
+
     const submitReview: TopGoContextValue['submitReview'] = ({
       merchantId,
       rating,
       comment,
       keywords,
     }) => {
-      const user = state.users.find((u) => u.id === state.currentUserId) ?? state.users[0];
+      const user = userSession?.user ?? state.users.find((u) => u.id === state.currentUserId) ?? state.users[0];
       const created: Review = {
         id: makeId('rev'),
         merchantId,
@@ -962,37 +1162,8 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         status: 'approved',
         createdAt: todayDate(),
       };
-      setState((prev) => {
-        const nextReviews = [created, ...prev.reviews];
-        const merchantApproved = nextReviews.filter(
-          (r) => r.merchantId === merchantId && r.status === 'approved'
-        );
-        const avgRating =
-          merchantApproved.reduce((sum, r) => sum + r.rating, 0) /
-          (merchantApproved.length || 1);
-        const nextReviewTags = syncReviewTagMentionCounts(nextReviews, prev.reviewTags);
-
-        return {
-          ...prev,
-          reviews: nextReviews,
-          reviewTags: nextReviewTags,
-          merchants: prev.merchants.map((m) =>
-            m.id === merchantId
-              ? {
-                  ...m,
-                  reviewCount: m.reviewCount + 1,
-                  rating: Number(((m.rating * 4 + avgRating) / 5).toFixed(1)),
-                }
-              : m
-          ),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            user.name,
-            'User App',
-            'Published Review',
-            `Merchant ${merchantId} (${rating}★)`
-          ),
-        };
+      void submitReviewAsync({ merchantId, rating, comment, keywords }).then((res) => {
+        if (!res.ok && res.error) showToast(res.error);
       });
       return created;
     };
@@ -1020,65 +1191,129 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     const reportReview = (reviewId: string, reason: string) => {
-      setState((prev) => ({
-        ...prev,
-        reviews: prev.reviews.map((r) =>
-          r.id === reviewId ? { ...r, status: 'reported', reportedReason: reason } : r
-        ),
-      }));
-    };
-
-    const toggleSavedShop = (merchantId: string) => {
-      setState((prev) => {
-        const user = prev.users.find((u) => u.id === prev.currentUserId);
-        if (!user) return prev;
-        const alreadySaved = user.savedShopIds.includes(merchantId);
-        return {
-          ...prev,
-          users: prev.users.map((u) =>
-            u.id === prev.currentUserId
-              ? {
-                  ...u,
-                  savedShopIds: alreadySaved
-                    ? u.savedShopIds.filter((id) => id !== merchantId)
-                    : [...u.savedShopIds, merchantId],
-                }
-              : u
-          ),
-          merchants: prev.merchants.map((m) =>
-            m.id === merchantId
-              ? { ...m, favorites: Math.max(0, m.favorites + (alreadySaved ? -1 : 1)) }
-              : m
-          ),
-        };
+      if (!userSession) {
+        showToast('Please sign in to report reviews.');
+        return;
+      }
+      void userApiRequest(`/api/app/reviews/${reviewId}/report`, {
+        method: 'POST',
+        body: { reason },
+      }).then((res) => {
+        if (!res.ok) {
+          showToast(res.error ?? 'Could not report review.');
+          return;
+        }
+        void refreshFromBackend();
       });
     };
 
-    const updateCurrentUserProfile: TopGoContextValue['updateCurrentUserProfile'] = (
+    const toggleSavedShop = (merchantId: string) => {
+      if (!userSession) {
+        showToast('Please sign in to save places.');
+        return;
+      }
+      void userApiRequest<{ saved: boolean; savedShopIds: string[]; favorites: number }>(
+        `/api/app/saved-shops/${merchantId}/toggle`,
+        { method: 'POST' }
+      ).then((res) => {
+        if (!res.ok) {
+          showToast(res.error ?? 'Could not update saved shops.');
+          return;
+        }
+        void Promise.all([refreshFromBackend(), refreshUserMe()]);
+      });
+    };
+
+    const updateCurrentUserProfile: TopGoContextValue['updateCurrentUserProfile'] = async (
       updates
     ) => {
-      setState((prev) => ({
-        ...prev,
-        users: prev.users.map((u) =>
-          u.id === prev.currentUserId ? { ...u, ...updates } : u
-        ),
-      }));
+      if (!userSession) {
+        return { ok: false, error: 'Please sign in first.' };
+      }
+      const res = await userApiRequest<{ user: UserAccount }>('/api/app/profile', {
+        method: 'PATCH',
+        body: updates,
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error ?? 'Could not update profile.' };
+      }
+      if (updates.language) setLanguage(updates.language);
+      if (updates.city) setSelectedCity(updates.city);
+      await Promise.all([refreshFromBackend(), refreshUserMe()]);
+      return { ok: true };
+    };
+
+    const updateUserPreferences: TopGoContextValue['updateUserPreferences'] = async (updates) => {
+      if (!userSession) {
+        return { ok: false, error: 'Please sign in first.' };
+      }
+      const res = await userApiRequest<{ preferences: UserPreferences }>('/api/app/preferences', {
+        method: 'PATCH',
+        body: updates,
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error ?? 'Could not update preferences.' };
+      }
+      await refreshUserMe();
+      return { ok: true };
+    };
+
+    const recordShopViewed = async (merchantId: string) => {
+      if (!userSession) return;
+      const res = await userApiRequest('/api/app/recently-viewed/' + merchantId, {
+        method: 'POST',
+      });
+      if (res.ok) {
+        await refreshUserMe();
+      }
+    };
+
+    const performDailyCheckin: TopGoContextValue['performDailyCheckin'] = async () => {
+      if (!userSession) {
+        return { ok: false, error: 'Please sign in to check in.' };
+      }
+      const res = await userApiRequest<{
+        awardedPoints: number;
+        streak: number;
+        pointsBalance: number;
+      }>('/api/app/checkin', { method: 'POST' });
+      if (!res.ok || !res.data) {
+        return { ok: false, error: res.error ?? 'Check-in failed.', code: res.code };
+      }
+      await Promise.all([refreshFromBackend(), refreshUserMe()]);
+      return {
+        ok: true,
+        awardedPoints: res.data.awardedPoints,
+        streak: res.data.streak,
+      };
+    };
+
+    const redeemReward: TopGoContextValue['redeemReward'] = async (rewardId) => {
+      if (!userSession) {
+        return { ok: false, error: 'Please sign in to redeem rewards.' };
+      }
+      const res = await userApiRequest(`/api/app/rewards/${rewardId}/redeem`, {
+        method: 'POST',
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error ?? 'Reward redemption failed.', code: res.code };
+      }
+      await Promise.all([refreshFromBackend(), refreshUserMe()]);
+      return { ok: true };
     };
 
     const markNotificationRead = (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        notifications: prev.notifications.map((n) =>
-          n.id === id ? { ...n, read: true } : n
-        ),
-      }));
+      if (!userSession) return;
+      void userApiRequest(`/api/app/notifications/${id}/read`, { method: 'PATCH' }).then(() =>
+        Promise.all([refreshFromBackend(), refreshUserMe()])
+      );
     };
 
     const markAllNotificationsRead = () => {
-      setState((prev) => ({
-        ...prev,
-        notifications: prev.notifications.map((n) => ({ ...n, read: true })),
-      }));
+      if (!userSession) return;
+      void userApiRequest('/api/app/notifications/read-all', { method: 'POST' }).then(() =>
+        Promise.all([refreshFromBackend(), refreshUserMe()])
+      );
     };
 
     const savePromotion: TopGoContextValue['savePromotion'] = (promo) => {
@@ -1291,16 +1526,24 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       saveGroupDeal,
       toggleGroupDealStatus,
       createBooking,
+      createBookingAsync,
+      cancelUserBooking,
       updateBookingStatus,
       purchaseGroupDeal,
+      claimDeal,
       claimShopVoucher,
       redeemVoucher,
       submitReview,
+      submitReviewAsync,
       replyToReview,
       moderateReview,
       reportReview,
       toggleSavedShop,
       updateCurrentUserProfile,
+      updateUserPreferences,
+      recordShopViewed,
+      performDailyCheckin,
+      redeemReward,
       markNotificationRead,
       markAllNotificationsRead,
       savePromotion,
@@ -1317,13 +1560,41 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setAdminAuth,
       logoutAdmin,
       hasAdminPermission,
+      userSession,
+      userAuthAccounts,
+      userMeData,
+      userCoordinates,
+      setUserCoordinates,
+      communityFeedPosts,
+      userClaimedDealCounts,
+      loginAsUser,
+      logoutUser,
+      refreshUserMe,
+      refreshCommunityFeed,
+      refreshDealsMeta,
       backendHydrated,
       backendError,
       refreshFromBackend,
       saveMerchantStaff,
       toggleMerchantStaffStatus,
     };
-  }, [state, activeSystem, activeMerchantId, language, selectedCity, toastMessage, adminSession, backendHydrated, backendError]);
+  }, [
+    state,
+    activeSystem,
+    activeMerchantId,
+    language,
+    selectedCity,
+    toastMessage,
+    adminSession,
+    userSession,
+    userAuthAccounts,
+    userMeData,
+    userCoordinates,
+    communityFeedPosts,
+    userClaimedDealCounts,
+    backendHydrated,
+    backendError,
+  ]);
 
   return <TopGoContext.Provider value={value}>{children}</TopGoContext.Provider>;
 };

@@ -9,7 +9,7 @@ import { createApiRouter } from './server/routes/platform';
 export function createApp(customDb?: TopGoDatabase) {
   const db = customDb ?? getDb();
   const app = express();
-  app.use(express.json({ limit: '6mb' }));
+  app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, dbPath: db.dbPath });

@@ -1,15 +1,24 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Calendar,
+  Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
+  Copy,
+  Flag,
   Heart,
   MapPin,
+  MessageSquare,
   Navigation,
+  Package,
   Phone,
   Sparkles,
   Star,
   Ticket,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { useTopGo } from '../../context/TopGoContext';
@@ -17,75 +26,87 @@ import { getLocalizedName, t } from '../../logic/i18n';
 import {
   computePublicReviewTagsForMerchant,
   generateWhyThisSummary,
+  getMerchantDistanceKm,
 } from '../../logic/topgoEngine';
-import { formatPriceLevel, SafeImage } from '../shared/TopGoBrand';
+import { SafeImage, StatusLabel, formatPriceLevel } from '../shared/TopGoBrand';
 
-interface UserShopDetailProps {
+type ShopTab = 'products' | 'deals' | 'menu' | 'reviews' | 'photos' | 'vouchers';
+
+export const UserShopDetail: React.FC<{
   merchantId: string;
   onBack: () => void;
-  onOpenDealCheckout: (dealId: string) => void;
-  onBookingCreated: () => void;
-}
-
-type DetailTab = 'deals' | 'menu' | 'reviews' | 'photos' | 'vouchers';
-
-export const UserShopDetail: React.FC<UserShopDetailProps> = ({
-  merchantId,
-  onBack,
-  onOpenDealCheckout,
-  onBookingCreated,
-}) => {
+  onOpenDeals: () => void;
+  onOpenProduct: (productId: string) => void;
+  onOpenBookings: () => void;
+}> = ({ merchantId, onBack, onOpenDeals, onOpenProduct, onOpenBookings }) => {
   const {
     state,
     language,
+    userCoordinates,
+    userSession,
     toggleSavedShop,
-    createBooking,
-    submitReview,
-    claimShopVoucher,
+    recordShopViewed,
+    createBookingAsync,
+    submitReviewAsync,
     reportReview,
+    claimShopVoucher,
     showToast,
   } = useTopGo();
 
-  const merchant = state.merchants.find((m) => m.id === merchantId);
-  const [activeTab, setActiveTab] = useState<DetailTab>('deals');
-  const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
-  const [bookingModalOpen, setBookingModalOpen] = useState(false);
-  const [mapModalOpen, setMapModalOpen] = useState(false);
-  const [reviewModalOpen, setReviewModalOpen] = useState(false);
-
-  const currentUser =
-    state.users.find((u) => u.id === state.currentUserId) ?? state.users[0];
+  const [activeTab, setActiveTab] = useState<ShopTab>('products');
+  const [photoIdx, setPhotoIdx] = useState(0);
+  const [navigateOpen, setNavigateOpen] = useState(false);
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reportReviewId, setReportReviewId] = useState<string | null>(null);
+  const [reportReason, setReportReason] = useState('');
 
   // Booking form state
-  const [bkDate, setBkDate] = useState('2026-12-08');
+  const currentUser =
+    userSession?.user ??
+    state.users.find((u) => u.id === state.currentUserId) ??
+    state.users[0];
+
+  const [bkDate, setBkDate] = useState('2026-12-05');
   const [bkTime, setBkTime] = useState('19:00');
   const [bkGuests, setBkGuests] = useState(2);
-  const [bkName, setBkName] = useState(currentUser.name);
-  const [bkPhone, setBkPhone] = useState(currentUser.phone);
-  const [bkEmail, setBkEmail] = useState(currentUser.email);
+  const [bkName, setBkName] = useState(currentUser?.name ?? '');
+  const [bkPhone, setBkPhone] = useState(currentUser?.phone ?? '');
   const [bkNotes, setBkNotes] = useState('');
-  const [bkError, setBkError] = useState('');
+  const [bkLoading, setBkLoading] = useState(false);
+  const [bkError, setBkError] = useState<string | null>(null);
 
   // Review form state
   const [revRating, setRevRating] = useState(5);
   const [revComment, setRevComment] = useState('');
-  const [revKeywords, setRevKeywords] = useState<string[]>(['Good for groups']);
-  const [revError, setRevError] = useState('');
+  const [revKeywords, setRevKeywords] = useState<string[]>([]);
+  const [revLoading, setRevLoading] = useState(false);
+  const [revError, setRevError] = useState<string | null>(null);
 
-  const approvedPhotos = useMemo(() => {
-    if (!merchant) return [];
-    const approved = merchant.photos.filter((p) => p.approvalStatus === 'approved');
-    return approved.length > 0 ? approved : merchant.photos;
-  }, [merchant]);
+  const recordedRef = useRef<string | null>(null);
+
+  const merchant = useMemo(
+    () => state.merchants.find((m) => m.id === merchantId && m.status === 'active'),
+    [state.merchants, merchantId]
+  );
+
+  useEffect(() => {
+    if (merchant && recordedRef.current !== merchant.id) {
+      recordedRef.current = merchant.id;
+      void recordShopViewed(merchant.id);
+    }
+  }, [merchant, recordShopViewed]);
 
   if (!merchant) {
     return (
-      <div className="max-w-4xl mx-auto p-8 text-center">
-        <p className="text-slate-600">Shop not found.</p>
+      <div className="p-6 text-center space-y-3">
+        <p className="text-sm font-semibold text-slate-700">
+          This shop is currently unavailable or pending approval.
+        </p>
         <button
           type="button"
           onClick={onBack}
-          className="mt-4 px-4 py-2 bg-green-600 text-white rounded-xl text-sm font-semibold cursor-pointer"
+          className="px-4 py-2 rounded-xl bg-green-600 text-white text-xs font-semibold cursor-pointer"
         >
           Back
         </button>
@@ -93,332 +114,339 @@ export const UserShopDetail: React.FC<UserShopDetailProps> = ({
     );
   }
 
-  const isSaved = currentUser.savedShopIds.includes(merchant.id);
-  const mainCategory = state.categories.find((c) => c.id === merchant.mainCategoryId);
-  const subcategories = state.subcategories.filter(
-    (s) => s.status === 'active' && merchant.subcategoryIds.includes(s.id)
+  const isSaved = (currentUser?.savedShopIds ?? []).includes(merchant.id);
+  const distKm = getMerchantDistanceKm(merchant, userCoordinates);
+  const approvedPhotos = merchant.photos.filter((p) => p.approvalStatus === 'approved');
+  const gallery = approvedPhotos.length > 0 ? approvedPhotos : merchant.photos;
+  const currentPhoto = gallery[photoIdx % Math.max(1, gallery.length)];
+
+  const category = state.categories.find((c) => c.id === merchant.mainCategoryId);
+  const subcategories = state.subcategories.filter((s) =>
+    merchant.subcategoryIds.includes(s.id)
   );
-  const merchantDefinedTags = state.merchantTags.filter(
+  const acceptedPayments = state.paymentMethods.filter(
+    (pm) => pm.status === 'active' && merchant.paymentMethodIds.includes(pm.id)
+  );
+  const merchantTags = state.merchantTags.filter(
     (mt) => mt.status === 'active' && merchant.merchantTagIds.includes(mt.id)
   );
-  const verifiedReviewTags = computePublicReviewTagsForMerchant(
+  const publicReviewTags = computePublicReviewTagsForMerchant(
     merchant.id,
     state.reviews,
     state.reviewTags,
     state.recommendationSettings.minReviewTagThreshold
   );
-  const activePaymentMethods = state.paymentMethods.filter(
-    (pm) => pm.status === 'active' && merchant.paymentMethodIds.includes(pm.id)
-  );
-  const shopDeals = state.groupDeals.filter(
-    (d) => d.merchantId === merchant.id && d.status === 'active'
-  );
-  const shopMenu = state.menuItems.filter(
-    (mi) => mi.merchantId === merchant.id && mi.status === 'active'
-  );
-  const shopReviews = state.reviews.filter(
-    (r) => r.merchantId === merchant.id && r.status === 'approved'
-  );
-  const whyThisText = generateWhyThisSummary(
+  const whyThis = generateWhyThisSummary(
     merchant,
     state.reviews,
     state.reviewTags,
     state.recommendationSettings.minReviewTagThreshold
   );
 
-  const groupedMenu = shopMenu.reduce<Record<string, typeof shopMenu>>((acc, item) => {
-    acc[item.menuCategory] = acc[item.menuCategory] || [];
-    acc[item.menuCategory].push(item);
-    return acc;
-  }, {});
+  const publishedProducts = state.products.filter(
+    (p) => p.merchantId === merchant.id && p.status === 'published'
+  );
+  const activeMenuItems = state.menuItems.filter(
+    (mi) => mi.merchantId === merchant.id && mi.status === 'active'
+  );
+  const liveDeals = state.groupDeals.filter(
+    (d) => d.merchantId === merchant.id && d.status === 'active' && d.stock > 0
+  );
+  const approvedReviews = state.reviews.filter(
+    (r) => r.merchantId === merchant.id && r.status === 'approved'
+  );
+  const shopVouchers = state.vouchers.filter(
+    (v) => v.merchantId === merchant.id && v.type === 'shop_voucher'
+  );
 
-  const shopVoucherOffers = [
-    {
-      title: `$10 Off Dining at ${merchant.name} ($50+ spend)`,
-      discountLabel: '$10 OFF',
-    },
-    {
-      title: `Complimentary Welcome Drink with ABA Pay`,
-      discountLabel: 'FREE DRINK',
-    },
-  ];
-
-  const handleBookingSubmit = (e: React.FormEvent) => {
+  const handleSubmitBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bkDate || !bkTime || !bkName.trim() || !bkPhone.trim()) {
-      setBkError('Please fill in date, time, contact name, and phone number.');
-      return;
-    }
-    setBkError('');
-    createBooking({
+    setBkError(null);
+    setBkLoading(true);
+    const res = await createBookingAsync({
       merchantId: merchant.id,
       userId: currentUser.id,
-      customerName: bkName.trim(),
-      customerPhone: bkPhone.trim(),
-      customerEmail: bkEmail.trim() || currentUser.email,
+      customerName: bkName,
+      customerPhone: bkPhone,
+      customerEmail: currentUser.email,
       date: bkDate,
       time: bkTime,
       guests: bkGuests,
-      notes: bkNotes.trim(),
+      notes: bkNotes,
     });
-    setBookingModalOpen(false);
-    showToast(`Booking request sent to ${merchant.name}!`);
-    onBookingCreated();
-  };
-
-  const handleReviewSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (revComment.trim().length < 10) {
-      setRevError('Please write at least 10 characters describing your experience.');
+    setBkLoading(false);
+    if (!res.ok) {
+      setBkError(res.error ?? 'Failed to create booking.');
       return;
     }
-    setRevError('');
-    submitReview({
-      merchantId: merchant.id,
-      rating: revRating,
-      comment: revComment.trim(),
-      keywords: revKeywords,
-    });
-    setRevComment('');
-    setReviewModalOpen(false);
-    showToast('Review published! Verified Review Tags & AI Summary updated.');
+    setBookingOpen(false);
+    showToast(`Booking request sent to ${merchant.name}.`);
+    onOpenBookings();
   };
 
-  const currentPhoto = approvedPhotos[selectedPhotoIdx] ?? approvedPhotos[0];
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRevError(null);
+    setRevLoading(true);
+    const res = await submitReviewAsync({
+      merchantId: merchant.id,
+      rating: revRating,
+      comment: revComment,
+      keywords: revKeywords,
+    });
+    setRevLoading(false);
+    if (!res.ok) {
+      setRevError(res.error ?? 'Failed to submit review.');
+      return;
+    }
+    setRevComment('');
+    setRevKeywords([]);
+    setReviewOpen(false);
+    showToast('Review published! Thank you for sharing.');
+  };
+
+  const handleReportReviewSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportReviewId) return;
+    reportReview(reportReviewId, reportReason.trim() || 'Inappropriate or spam content');
+    setReportReviewId(null);
+    setReportReason('');
+    showToast('Review reported for Platform moderation.');
+  };
+
+  const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${merchant.lat},${merchant.lng}`;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-6 pb-24 md:pb-12">
-      {/* Back + Action Bar */}
-      <div className="flex items-center justify-between gap-4">
+    <div className="pb-6">
+      {/* Top Bar */}
+      <div className="px-3.5 py-2.5 bg-white border-b border-slate-200 flex items-center justify-between">
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-slate-900 cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back</span>
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            toggleSavedShop(merchant.id);
-            showToast(isSaved ? 'Removed from Saved Shops.' : `Saved ${merchant.name}.`);
-          }}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
-            isSaved
-              ? 'bg-rose-50 border-rose-200 text-rose-700'
-              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          <Heart className={`w-4 h-4 ${isSaved ? 'fill-rose-500 text-rose-500' : ''}`} />
-          <span>{isSaved ? t(language, 'saved') : t(language, 'save')}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => toggleSavedShop(merchant.id)}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+              isSaved
+                ? 'border-rose-200 bg-rose-50 text-rose-600'
+                : 'border-slate-200 bg-white text-slate-700'
+            }`}
+          >
+            <Heart className={`w-3.5 h-3.5 ${isSaved ? 'fill-rose-500 text-rose-500' : ''}`} />
+            <span>{isSaved ? t(language, 'saved') : t(language, 'save')}</span>
+          </button>
+        </div>
       </div>
 
-      {/* Hero Split: Gallery + Core Shop Details */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-7 flex flex-col gap-3">
-          <div className="aspect-[16/10] rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
-            <SafeImage
-              src={currentPhoto?.url}
-              alt={currentPhoto?.caption || merchant.name}
-            />
-          </div>
-          {approvedPhotos.length > 1 && (
-            <div className="flex gap-2 overflow-x-auto no-scrollbar">
-              {approvedPhotos.map((ph, idx) => (
-                <button
-                  key={ph.id}
-                  type="button"
-                  onClick={() => setSelectedPhotoIdx(idx)}
-                  aria-label={`View photo ${idx + 1}: ${ph.caption}`}
-                  className={`w-24 h-16 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
-                    idx === selectedPhotoIdx ? 'border-green-600' : 'border-transparent opacity-75 hover:opacity-100'
-                  }`}
-                >
-                  <SafeImage src={ph.url} alt={ph.caption} />
-                </button>
-              ))}
-            </div>
+      {/* Hero Photo Gallery */}
+      <div className="relative h-56 bg-slate-100">
+        <SafeImage
+          src={currentPhoto?.url}
+          alt={currentPhoto?.caption || merchant.name}
+          fallbackTitle={merchant.name}
+        />
+        <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/70 to-transparent" />
+        <div className="absolute bottom-3 left-3.5 right-3.5 flex items-end justify-between text-white">
+          <span
+            className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+              merchant.isOpenNow ? 'bg-emerald-600' : 'bg-slate-800/90'
+            }`}
+          >
+            {merchant.isOpenNow ? t(language, 'openNow') : t(language, 'closed')} ·{' '}
+            {merchant.businessHours}
+          </span>
+          {gallery.length > 1 && (
+            <span className="text-[11px] font-semibold bg-black/50 px-2 py-0.5 rounded-md tabular-nums">
+              {(photoIdx % gallery.length) + 1}/{gallery.length}
+            </span>
           )}
         </div>
-
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-6 flex flex-col justify-between gap-5">
-          <div className="space-y-4">
-            <div>
-              <p className="text-xs font-medium text-green-700">
-                {mainCategory ? getLocalizedName(mainCategory.name, language) : ''}
-                {subcategories.length > 0 &&
-                  ` · ${subcategories.map((s) => getLocalizedName(s.name, language)).join(' / ')}`}
-              </p>
-              <h1 className="font-display font-bold text-slate-900 text-2xl mt-1">
-                {merchant.name}
-              </h1>
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-slate-600 mt-2 tabular-nums">
-                <span className="inline-flex items-center gap-1 font-bold text-slate-900">
-                  <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                  {merchant.rating.toFixed(1)}
-                </span>
-                <span>({merchant.reviewCount} reviews)</span>
-                <span aria-hidden="true">·</span>
-                <span>{formatPriceLevel(merchant.priceLevel)} (~${merchant.avgPriceUsd}/pp)</span>
-                <span aria-hidden="true">·</span>
-                <span className="text-slate-700 font-medium">{merchant.rankingLabel}</span>
-              </div>
-            </div>
-
-            <p className="text-sm text-slate-600 leading-relaxed">
-              {merchant.description}
-            </p>
-
-            <div className="space-y-2.5 pt-3 border-t border-slate-100 text-sm">
-              <div className="flex items-start gap-2.5">
-                <Clock className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
-                <div>
-                  <span
-                    className={`font-semibold ${
-                      merchant.isOpenNow ? 'text-green-700' : 'text-rose-600'
-                    }`}
-                  >
-                    {merchant.isOpenNow ? t(language, 'openNow') : t(language, 'closed')}
-                  </span>
-                  <span className="text-slate-500"> · {merchant.businessHours}</span>
-                </div>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <MapPin className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
-                <span className="text-slate-700">
-                  {merchant.address}, {merchant.city} ({merchant.distanceKm.toFixed(1)} km)
-                </span>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <Phone className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
-                <span className="text-slate-700 tabular-nums">{merchant.phone}</span>
-              </div>
-            </div>
-
-            {activePaymentMethods.length > 0 && (
-              <div className="pt-2 text-xs text-slate-500">
-                <span className="font-semibold text-slate-700">Accepted Payments: </span>
-                {activePaymentMethods.map((p) => p.name).join(' · ')}
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-slate-100">
+        {gallery.length > 1 && (
+          <>
             <button
               type="button"
-              onClick={() => setBookingModalOpen(true)}
-              className="col-span-2 py-3 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              onClick={() => setPhotoIdx((i) => (i - 1 + gallery.length) % gallery.length)}
+              aria-label="Previous photo"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/45 text-white flex items-center justify-center cursor-pointer"
             >
-              <Calendar className="w-4 h-4" />
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setPhotoIdx((i) => (i + 1) % gallery.length)}
+              aria-label="Next photo"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/45 text-white flex items-center justify-center cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </>
+        )}
+      </div>
+
+      <div className="px-3.5 pt-4 space-y-4">
+        {/* Core Shop Info */}
+        <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <h1 className="font-display font-extrabold text-lg text-slate-900 leading-snug">
+                {merchant.name}
+              </h1>
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-50 text-amber-800 text-xs font-bold tabular-nums shrink-0">
+                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                {merchant.rating.toFixed(1)} ({merchant.reviewCount})
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              {category ? getLocalizedName(category.name, language) : ''}
+              {subcategories.length > 0
+                ? ` · ${subcategories.map((s) => getLocalizedName(s.name, language)).join(', ')}`
+                : ''}
+            </p>
+          </div>
+
+          <p className="text-xs text-slate-600 leading-relaxed">{merchant.description}</p>
+
+          <div className="grid grid-cols-2 gap-2 pt-1 text-xs text-slate-700">
+            <div className="flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-green-600 shrink-0" />
+              <span className="truncate">
+                {merchant.district}, {merchant.city}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 tabular-nums">
+              <Navigation className="w-3.5 h-3.5 text-green-600 shrink-0" />
+              <span>
+                {distKm.toFixed(1)} km · ~${merchant.avgPriceUsd} ({formatPriceLevel(merchant.priceLevel)})
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 col-span-2 text-slate-500">
+              <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span>{merchant.address}</span>
+            </div>
+          </div>
+
+          {/* Primary Action Buttons */}
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setBookingOpen(true)}
+              className="py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Calendar className="w-3.5 h-3.5" />
               <span>{t(language, 'bookTable')}</span>
             </button>
             <button
               type="button"
-              onClick={() => setMapModalOpen(true)}
-              className="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              onClick={() => setNavigateOpen(true)}
+              className="py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Navigation className="w-3.5 h-3.5" />
+              <Navigation className="w-3.5 h-3.5 text-green-700" />
               <span>{t(language, 'directions')}</span>
             </button>
             <a
               href={`tel:${merchant.phone.replace(/\s+/g, '')}`}
-              className="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors"
+              className="py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-1.5"
             >
-              <Phone className="w-3.5 h-3.5" />
+              <Phone className="w-3.5 h-3.5 text-green-700" />
               <span>{t(language, 'callShop')}</span>
             </a>
           </div>
         </div>
-      </div>
 
-      {/* AI Review Summary ("Why This") + Dual-Source Tags */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* AI Review Summary */}
         {merchant.aiSummaryEnabled && (
-          <section className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 space-y-2.5">
-            <div className="flex items-center gap-2 text-green-700">
-              <Sparkles className="w-4 h-4" />
-              <h2 className="font-display font-bold text-slate-900 text-sm">
-                {t(language, 'whyThis')}
-              </h2>
+          <div className="rounded-2xl bg-gradient-to-br from-green-50 to-emerald-50/70 border border-green-200 p-3.5 space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-green-800">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{t(language, 'whyThis')}</span>
             </div>
-            <p className="text-sm text-slate-700 leading-relaxed">{whyThisText}</p>
-            <p className="text-xs text-slate-400">
-              Synthesized from approved guest reviews · Min tag display threshold:{' '}
-              {state.recommendationSettings.minReviewTagThreshold} mentions
-            </p>
-          </section>
+            <p className="text-xs text-slate-700 leading-relaxed">{whyThis}</p>
+          </div>
         )}
 
-        <section
-          className={`${
-            merchant.aiSummaryEnabled ? 'lg:col-span-5' : 'lg:col-span-12'
-          } bg-white rounded-2xl border border-slate-200 p-5 space-y-4`}
-        >
-          <div>
-            <h3 className="text-xs font-semibold text-slate-500">
-              {t(language, 'merchantTags')} (Platform-defined, selected by store)
-            </h3>
-            <p className="text-sm text-slate-800 mt-1.5 leading-relaxed">
-              {merchantDefinedTags.length > 0
-                ? merchantDefinedTags
-                    .map((mt) => getLocalizedName(mt.name, language))
-                    .join(' · ')
-                : 'No merchant amenities selected yet.'}
-            </p>
-          </div>
-          <div className="pt-3 border-t border-slate-100">
-            <h3 className="text-xs font-semibold text-slate-500">
-              {t(language, 'reviewTags')} (From verified customer reviews)
-            </h3>
-            {verifiedReviewTags.length > 0 ? (
-              <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-1.5 text-sm">
-                {verifiedReviewTags.map((rt) => (
+        {/* Dual Tags + Accepted Payment Methods */}
+        <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+          {merchantTags.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                {t(language, 'merchantTags')}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {merchantTags.map((tag) => (
                   <span
-                    key={rt.keyword}
-                    className="text-green-800 font-medium tabular-nums"
+                    key={tag.id}
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-medium text-slate-700"
                   >
-                    {getLocalizedName(rt.label, language)}{' '}
-                    <span className="text-slate-400 text-xs">({rt.count})</span>
+                    {getLocalizedName(tag.name, language)}
                   </span>
                 ))}
               </div>
-            ) : (
-              <p className="text-xs text-slate-500 mt-1.5">
-                Needs at least {state.recommendationSettings.minReviewTagThreshold} verified
-                mentions before public display.
-              </p>
-            )}
-          </div>
-        </section>
-      </div>
+            </div>
+          )}
 
-      {/* Tabbed Sections: Deals, Menu, Reviews, Photos, Shop Vouchers */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-        <div
-          className="flex items-center gap-1 px-4 pt-3 border-b border-slate-200 overflow-x-auto no-scrollbar"
-          role="tablist"
-        >
+          {publicReviewTags.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                {t(language, 'reviewTags')}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {publicReviewTags.map((rt) => (
+                  <span
+                    key={rt.keyword}
+                    className="px-2.5 py-1 rounded-lg bg-green-50 border border-green-200 text-xs font-semibold text-green-800 tabular-nums"
+                  >
+                    {getLocalizedName(rt.label, language)} · {rt.count}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {acceptedPayments.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                {t(language, 'paymentMethods')}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {acceptedPayments.map((pm) => (
+                  <span
+                    key={pm.id}
+                    className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 text-xs font-semibold"
+                  >
+                    {pm.labels ? getLocalizedName(pm.labels, language) : pm.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Section Tabs */}
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {(
             [
-              { id: 'deals', label: `${t(language, 'deals')} (${shopDeals.length})` },
-              { id: 'menu', label: `${t(language, 'menu')} (${shopMenu.length})` },
-              { id: 'reviews', label: `${t(language, 'reviews')} (${shopReviews.length})` },
-              { id: 'photos', label: `${t(language, 'photos')} (${approvedPhotos.length})` },
+              { id: 'products', label: `${t(language, 'products')} (${publishedProducts.length})` },
+              { id: 'deals', label: `${t(language, 'deals')} (${liveDeals.length})` },
+              { id: 'menu', label: `${t(language, 'menu')} (${activeMenuItems.length})` },
+              { id: 'reviews', label: `${t(language, 'reviews')} (${approvedReviews.length})` },
+              { id: 'photos', label: `${t(language, 'photos')} (${gallery.length})` },
               { id: 'vouchers', label: t(language, 'vouchers') },
-            ] as const
+            ] as { id: ShopTab; label: string }[]
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
-              role="tab"
-              aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3 py-2 rounded-xl text-xs font-bold shrink-0 cursor-pointer border transition-colors ${
                 activeTab === tab.id
-                  ? 'border-green-600 text-green-700'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
+                  ? 'bg-slate-900 border-slate-900 text-white'
+                  : 'bg-white border-slate-200 text-slate-700'
               }`}
             >
               {tab.label}
@@ -426,535 +454,571 @@ export const UserShopDetail: React.FC<UserShopDetailProps> = ({
           ))}
         </div>
 
-        <div className="p-6">
-          {activeTab === 'deals' && (
-            <div className="space-y-4">
-              {shopDeals.length === 0 ? (
-                <p className="text-sm text-slate-500">
-                  No active group deals for this shop right now.
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {shopDeals.map((deal) => {
-                    const pct = Math.round(
-                      ((deal.originalPrice - deal.dealPrice) / deal.originalPrice) * 100
-                    );
-                    return (
-                      <div
-                        key={deal.id}
-                        className="flex flex-col sm:flex-row gap-4 p-4 rounded-xl border border-slate-200"
-                      >
-                        <div className="w-full sm:w-32 h-28 rounded-xl overflow-hidden shrink-0 bg-slate-100">
-                          <SafeImage src={deal.image} alt={deal.title} />
-                        </div>
-                        <div className="flex-1 flex flex-col justify-between gap-2">
-                          <div>
-                            <h3 className="font-display font-bold text-slate-900 text-sm">
-                              {deal.title}
-                            </h3>
-                            <p className="text-xs text-slate-500 mt-1 line-clamp-2">
-                              {deal.description}
-                            </p>
-                            <p className="text-xs text-slate-400 mt-1 tabular-nums">
-                              Valid {deal.validFrom} to {deal.validTo} · {deal.stock} left
-                            </p>
-                          </div>
-                          <div className="flex items-center justify-between pt-2">
-                            <div className="flex items-baseline gap-2 tabular-nums">
-                              <span className="font-display font-bold text-green-700 text-lg">
-                                ${deal.dealPrice}
-                              </span>
-                              <span className="text-xs text-slate-400 line-through">
-                                ${deal.originalPrice}
-                              </span>
-                              <span className="text-xs font-semibold text-green-700">
-                                Save {pct}%
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => onOpenDealCheckout(deal.id)}
-                              className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-xl whitespace-nowrap cursor-pointer"
-                            >
-                              {t(language, 'buyDeal')}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'menu' && (
-            <div className="space-y-6">
-              {Object.keys(groupedMenu).length === 0 ? (
-                <p className="text-sm text-slate-500">
-                  Menu items have not been published by this merchant yet.
-                </p>
-              ) : (
-                Object.entries(groupedMenu).map(([catName, items]) => (
-                  <div key={catName} className="space-y-3">
-                    <h3 className="font-display font-bold text-slate-900 text-sm">
-                      {catName}
-                    </h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                      {items.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex gap-3.5 p-3.5 rounded-xl border border-slate-200"
-                        >
-                          <div className="w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-slate-100">
-                            <SafeImage src={item.image} alt={item.name} />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-start justify-between gap-2">
-                              <h4 className="font-semibold text-slate-900 text-sm">
-                                {item.name}
-                              </h4>
-                              <span className="font-display font-bold text-slate-900 text-sm tabular-nums shrink-0">
-                                ${item.price.toFixed(2)}
-                              </span>
-                            </div>
-                            <p className="text-xs text-slate-500 mt-1 line-clamp-2">
-                              {item.description}
-                            </p>
-                            {!item.available && (
-                              <p className="text-xs font-medium text-rose-600 mt-1">
-                                Currently sold out
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-
-          {activeTab === 'reviews' && (
-            <div className="space-y-5">
-              <div className="flex items-center justify-between gap-4">
-                <p className="text-sm text-slate-600 tabular-nums">
-                  Showing {shopReviews.length} approved guest reviews
-                </p>
+        {/* PRODUCTS TAB */}
+        {activeTab === 'products' && (
+          <div className="space-y-2.5">
+            {publishedProducts.length === 0 ? (
+              <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center text-xs text-slate-500">
+                No published catalog products listed yet for this shop. Check Menu & Services!
+              </div>
+            ) : (
+              publishedProducts.map((product) => (
                 <button
+                  key={product.id}
                   type="button"
-                  onClick={() => setReviewModalOpen(true)}
-                  className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                  onClick={() => onOpenProduct(product.id)}
+                  className="w-full text-left rounded-2xl bg-white border border-slate-200 p-3 flex gap-3 cursor-pointer hover:border-green-500"
                 >
-                  {t(language, 'writeReview')}
-                </button>
-              </div>
-              <div className="divide-y divide-slate-100">
-                {shopReviews.map((rev) => (
-                  <div key={rev.id} className="py-4 first:pt-0 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <span className="font-semibold text-sm text-slate-900">
-                          {rev.userName}
-                        </span>
-                        <span className="text-xs text-slate-400 ml-2 tabular-nums">
-                          {rev.createdAt}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-900 tabular-nums">
-                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                          {rev.rating}.0
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            reportReview(rev.id, 'Flagged by community member');
-                            showToast('Review flagged for Platform CMS moderation.');
-                          }}
-                          className="text-xs text-slate-400 hover:text-rose-600 cursor-pointer"
-                        >
-                          Report
-                        </button>
-                      </div>
-                    </div>
-                    <p className="text-sm text-slate-700 leading-relaxed">{rev.comment}</p>
-                    {rev.extractedKeywords.length > 0 && (
-                      <p className="text-xs text-slate-500">
-                        Mentioned: {rev.extractedKeywords.join(' · ')}
-                      </p>
-                    )}
-                    {rev.merchantReply && (
-                      <div className="mt-2 bg-slate-50 rounded-xl p-3.5 text-xs text-slate-700">
-                        <span className="font-semibold text-slate-900">
-                          Merchant Reply ({rev.merchantReplyAt}):{' '}
-                        </span>
-                        {rev.merchantReply}
-                      </div>
-                    )}
+                  <div className="w-20 h-20 rounded-xl overflow-hidden bg-slate-100 shrink-0">
+                    <SafeImage src={product.images[0]} alt={product.name} />
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'photos' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {approvedPhotos.map((ph) => (
-                <figure
-                  key={ph.id}
-                  className="rounded-xl overflow-hidden border border-slate-200 bg-slate-50"
-                >
-                  <div className="aspect-[4/3]">
-                    <SafeImage src={ph.url} alt={ph.caption} />
-                  </div>
-                  <figcaption className="p-3 text-xs text-slate-600">
-                    {ph.caption}
-                  </figcaption>
-                </figure>
-              ))}
-            </div>
-          )}
-
-          {activeTab === 'vouchers' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {shopVoucherOffers.map((offer) => (
-                <div
-                  key={offer.title}
-                  className="flex items-center justify-between gap-4 p-4 rounded-xl border border-slate-200"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-green-50 text-green-700 flex items-center justify-center shrink-0">
-                      <Ticket className="w-5 h-5" />
-                    </div>
+                  <div className="min-w-0 flex-1 flex flex-col justify-between">
                     <div>
-                      <p className="text-xs font-bold text-green-700">
-                        {offer.discountLabel}
+                      <p className="font-display font-bold text-sm text-slate-900 line-clamp-1 inline-flex items-center gap-1">
+                        <Package className="w-3.5 h-3.5 text-green-600 shrink-0" />
+                        <span className="truncate">{product.name}</span>
                       </p>
-                      <h4 className="font-semibold text-sm text-slate-900 mt-0.5">
-                        {offer.title}
-                      </h4>
-                      <p className="text-xs text-slate-500 mt-0.5">Valid until 2026-12-31</p>
+                      <p className="text-xs text-slate-500 line-clamp-2 mt-0.5">
+                        {product.description}
+                      </p>
+                    </div>
+                    <p className="font-display font-extrabold text-sm text-green-700 tabular-nums mt-1">
+                      ${product.price.toFixed(2)}
+                    </p>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* DEALS TAB */}
+        {activeTab === 'deals' && (
+          <div className="space-y-2.5">
+            {liveDeals.length === 0 ? (
+              <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center text-xs text-slate-500">
+                No active deals for this shop right now.
+              </div>
+            ) : (
+              liveDeals.map((deal) => (
+                <div
+                  key={deal.id}
+                  className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2.5"
+                >
+                  <div className="flex gap-3">
+                    <div className="w-20 h-20 rounded-xl overflow-hidden bg-slate-100 shrink-0">
+                      <SafeImage src={deal.image} alt={deal.title} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-display font-bold text-sm text-slate-900">
+                        {deal.title}
+                      </h3>
+                      <p className="text-xs text-slate-500 line-clamp-2 mt-0.5">
+                        {deal.description}
+                      </p>
+                      <div className="flex items-baseline gap-2 mt-1.5 tabular-nums">
+                        <span className="font-display font-extrabold text-base text-green-700">
+                          ${deal.dealPrice}
+                        </span>
+                        <span className="text-xs text-slate-400 line-through">
+                          ${deal.originalPrice}
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          · {deal.stock} left
+                        </span>
+                      </div>
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      const v = claimShopVoucher(
-                        merchant.id,
-                        offer.title,
-                        offer.discountLabel
-                      );
-                      showToast(`Voucher ${v.code} saved to My Deals!`);
-                    }}
-                    className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                    onClick={onOpenDeals}
+                    className="w-full py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold cursor-pointer"
                   >
-                    Claim
+                    {t(language, 'claimDeal')}
                   </button>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* MENU & SERVICES TAB */}
+        {activeTab === 'menu' && (
+          <div className="space-y-2.5">
+            {activeMenuItems.length === 0 ? (
+              <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center text-xs text-slate-500">
+                No menu items listed yet.
+              </div>
+            ) : (
+              activeMenuItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-2xl bg-white border border-slate-200 p-3 flex gap-3"
+                >
+                  <div className="w-16 h-16 rounded-xl overflow-hidden bg-slate-100 shrink-0">
+                    <SafeImage src={item.image} alt={item.name} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-display font-bold text-xs text-slate-900">
+                        {item.name}
+                      </p>
+                      <span className="font-display font-bold text-xs text-green-700 tabular-nums shrink-0">
+                        ${item.price.toFixed(2)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">
+                      {item.description}
+                    </p>
+                    <p className="text-[10px] text-slate-400 mt-1 inline-flex items-center gap-1">
+                      <UtensilsCrossed className="w-3 h-3" />
+                      <span>{item.menuCategory}</span>
+                      {!item.available && <span className="text-rose-600 font-semibold">· Sold out</span>}
+                    </p>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* REVIEWS TAB */}
+        {activeTab === 'reviews' && (
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => setReviewOpen(true)}
+              className="w-full py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>{t(language, 'writeReview')}</span>
+            </button>
+
+            {approvedReviews.length === 0 ? (
+              <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center text-xs text-slate-500">
+                No approved reviews yet. Be the first to review!
+              </div>
+            ) : (
+              approvedReviews.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">{rev.userName}</p>
+                      <p className="text-[10px] text-slate-400">{rev.createdAt}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-0.5 text-xs font-bold text-amber-600 tabular-nums">
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                        {rev.rating}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setReportReviewId(rev.id)}
+                        aria-label="Report review"
+                        className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-700 leading-relaxed">{rev.comment}</p>
+                  {rev.extractedKeywords.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {rev.extractedKeywords.map((kw) => (
+                        <span
+                          key={kw}
+                          className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-medium text-slate-600"
+                        >
+                          {kw}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {rev.merchantReply && (
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 text-xs">
+                      <p className="font-bold text-slate-800 text-[11px]">
+                        Merchant Reply ({rev.merchantReplyAt ?? ''})
+                      </p>
+                      <p className="text-slate-600 mt-0.5">{rev.merchantReply}</p>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* PHOTOS TAB */}
+        {activeTab === 'photos' && (
+          <div className="grid grid-cols-2 gap-2.5">
+            {gallery.map((ph) => (
+              <div
+                key={ph.id}
+                className="rounded-2xl overflow-hidden bg-white border border-slate-200"
+              >
+                <div className="h-32 bg-slate-100">
+                  <SafeImage src={ph.url} alt={ph.caption} />
+                </div>
+                <p className="p-2 text-[11px] text-slate-600 line-clamp-1">{ph.caption}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* SHOP VOUCHERS TAB */}
+        {activeTab === 'vouchers' && (
+          <div className="space-y-2.5">
+            {shopVouchers.map((v) => (
+              <div
+                key={v.id}
+                className="rounded-2xl bg-white border border-slate-200 p-3.5 flex items-center justify-between gap-3"
+              >
+                <div>
+                  <p className="text-xs font-bold text-slate-900">{v.title}</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {v.discountLabel} · Valid until {v.validUntil}
+                  </p>
+                </div>
+                <StatusLabel status={v.status} />
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                const v = claimShopVoucher(
+                  merchant.id,
+                  `10% Member Perk at ${merchant.name}`,
+                  '10% OFF'
+                );
+                showToast(`Claimed shop voucher ${v.code}!`);
+              }}
+              className="w-full py-2.5 rounded-xl border border-green-600 text-green-700 hover:bg-green-50 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Ticket className="w-4 h-4" />
+              <span>Claim Free Member Shop Voucher</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Create Booking Modal */}
-      {bookingModalOpen && (
+      {/* Navigate / Map Sheet */}
+      {navigateOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center"
           role="dialog"
           aria-modal="true"
-          aria-label={`Book table at ${merchant.name}`}
+          aria-label="Shop Directions"
         >
-          <div className="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl border border-slate-200">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <h2 className="font-display font-bold text-slate-900 text-base">
-                  Reserve at {merchant.name}
-                </h2>
-                <p className="text-xs text-slate-500">{merchant.address}</p>
-              </div>
+          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 border border-slate-200 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display font-bold text-base text-slate-900">
+                Navigate to {merchant.name}
+              </h2>
               <button
                 type="button"
-                onClick={() => setBookingModalOpen(false)}
-                aria-label="Close booking dialog"
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                onClick={() => setNavigateOpen(false)}
+                className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleBookingSubmit} className="p-6 space-y-4">
-              {bkError && (
-                <p className="text-xs font-medium text-rose-700 bg-rose-50 px-3 py-2 rounded-lg">
-                  {bkError}
-                </p>
-              )}
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block text-xs font-medium text-slate-700">
-                  Date
-                  <input
-                    type="date"
-                    value={bkDate}
-                    onChange={(e) => setBkDate(e.target.value)}
-                    required
-                    className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
-                  />
-                </label>
-                <label className="block text-xs font-medium text-slate-700">
-                  Time
-                  <select
-                    value={bkTime}
-                    onChange={(e) => setBkTime(e.target.value)}
-                    className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
-                  >
-                    {['11:30', '12:30', '14:00', '17:30', '18:30', '19:00', '20:00', '21:00'].map(
-                      (slot) => (
-                        <option key={slot} value={slot}>
-                          {slot}
-                        </option>
-                      )
-                    )}
-                  </select>
-                </label>
-              </div>
-              <label className="block text-xs font-medium text-slate-700">
-                Number of Guests
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={bkGuests}
-                  onChange={(e) => setBkGuests(Number(e.target.value))}
-                  required
-                  className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl text-sm tabular-nums"
-                />
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block text-xs font-medium text-slate-700">
-                  Contact Name
-                  <input
-                    type="text"
-                    value={bkName}
-                    onChange={(e) => setBkName(e.target.value)}
-                    required
-                    className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
-                  />
-                </label>
-                <label className="block text-xs font-medium text-slate-700">
-                  Phone Number
-                  <input
-                    type="tel"
-                    value={bkPhone}
-                    onChange={(e) => setBkPhone(e.target.value)}
-                    required
-                    className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
-                  />
-                </label>
-              </div>
-              <label className="block text-xs font-medium text-slate-700">
-                Email
-                <input
-                  type="email"
-                  value={bkEmail}
-                  onChange={(e) => setBkEmail(e.target.value)}
-                  className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
-                />
-              </label>
-              <label className="block text-xs font-medium text-slate-700">
-                Special Requests (optional)
-                <textarea
-                  rows={2}
-                  value={bkNotes}
-                  onChange={(e) => setBkNotes(e.target.value)}
-                  placeholder="Outdoor seating, dietary notes..."
-                  className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
-                />
-              </label>
-              <div className="flex gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setBookingModalOpen(false)}
-                  className="flex-1 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl text-sm font-semibold cursor-pointer"
-                >
-                  Confirm Booking
-                </button>
-              </div>
-            </form>
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 text-xs">
+              <p className="font-bold text-slate-900">{merchant.address}</p>
+              <p className="text-slate-600">
+                {merchant.district}, {merchant.city} ({distKm.toFixed(1)} km away)
+              </p>
+              <p className="font-mono text-[11px] text-slate-500">
+                GPS: {merchant.lat.toFixed(5)}, {merchant.lng.toFixed(5)}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(`${merchant.lat}, ${merchant.lng}`);
+                  showToast('Coordinates copied to clipboard.');
+                }}
+                className="py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy Coords</span>
+              </button>
+              <a
+                href={googleMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2.5 rounded-xl bg-green-600 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+              >
+                <Navigation className="w-3.5 h-3.5" />
+                <span>Open Maps</span>
+              </a>
+            </div>
           </div>
+        </div>
+      )}
+
+      {/* Booking Modal */}
+      {bookingOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t(language, 'bookTable')}
+        >
+          <form
+            onSubmit={handleSubmitBooking}
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-3.5 border border-slate-200 shadow-2xl max-h-[85vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display font-bold text-base text-slate-900">
+                {t(language, 'bookTable')} — {merchant.name}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setBookingOpen(false)}
+                className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {bkError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                {bkError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="text-xs font-semibold text-slate-700 space-y-1">
+                <span>Date</span>
+                <input
+                  type="date"
+                  required
+                  value={bkDate}
+                  onChange={(e) => setBkDate(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-700 space-y-1">
+                <span>Time</span>
+                <input
+                  type="time"
+                  required
+                  value={bkTime}
+                  onChange={(e) => setBkTime(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs"
+                />
+              </label>
+            </div>
+
+            <label className="block text-xs font-semibold text-slate-700 space-y-1">
+              <span>Guests</span>
+              <input
+                type="number"
+                min={1}
+                max={30}
+                required
+                value={bkGuests}
+                onChange={(e) => setBkGuests(Number(e.target.value))}
+                className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs"
+              />
+            </label>
+
+            <label className="block text-xs font-semibold text-slate-700 space-y-1">
+              <span>Contact Name</span>
+              <input
+                type="text"
+                required
+                value={bkName}
+                onChange={(e) => setBkName(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs"
+              />
+            </label>
+
+            <label className="block text-xs font-semibold text-slate-700 space-y-1">
+              <span>Phone Number</span>
+              <input
+                type="tel"
+                required
+                value={bkPhone}
+                onChange={(e) => setBkPhone(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs"
+              />
+            </label>
+
+            <label className="block text-xs font-semibold text-slate-700 space-y-1">
+              <span>Special Notes</span>
+              <textarea
+                rows={2}
+                value={bkNotes}
+                onChange={(e) => setBkNotes(e.target.value)}
+                placeholder="Courtyard table, quiet corner..."
+                className="w-full p-3 rounded-xl border border-slate-300 text-xs"
+              />
+            </label>
+
+            <button
+              type="submit"
+              disabled={bkLoading}
+              className="w-full py-3 rounded-xl bg-green-600 hover:bg-green-700 disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer"
+            >
+              {bkLoading ? 'Sending...' : 'Confirm Booking Request'}
+            </button>
+          </form>
         </div>
       )}
 
       {/* Write Review Modal */}
-      {reviewModalOpen && (
+      {reviewOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center"
           role="dialog"
           aria-modal="true"
-          aria-label="Write a Review"
+          aria-label={t(language, 'writeReview')}
         >
-          <div className="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl border border-slate-200">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="font-display font-bold text-slate-900 text-base">
-                Review {merchant.name}
+          <form
+            onSubmit={handleSubmitReview}
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-3.5 border border-slate-200 shadow-2xl max-h-[85vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display font-bold text-base text-slate-900">
+                {t(language, 'writeReview')}
               </h2>
               <button
                 type="button"
-                onClick={() => setReviewModalOpen(false)}
-                aria-label="Close review dialog"
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                onClick={() => setReviewOpen(false)}
+                className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleReviewSubmit} className="p-6 space-y-4">
-              {revError && (
-                <p className="text-xs font-medium text-rose-700 bg-rose-50 px-3 py-2 rounded-lg">
-                  {revError}
-                </p>
-              )}
-              <div>
-                <span className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Rating
-                </span>
-                <div className="flex gap-2">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => setRevRating(n)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                        revRating >= n
-                          ? 'bg-amber-50 border-amber-400 text-amber-800'
-                          : 'bg-white border-slate-200 text-slate-500'
-                      }`}
-                    >
-                      {n}★
-                    </button>
-                  ))}
-                </div>
+
+            {revError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                {revError}
               </div>
-              <div>
-                <span className="block text-xs font-medium text-slate-700 mb-1.5">
-                  What stood out? (Feeds real Review Tags)
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {state.reviewTags
-                    .filter((rt) => rt.status === 'approved')
-                    .map((rt) => {
-                      const active = revKeywords.includes(rt.keyword);
-                      return (
-                        <button
-                          key={rt.id}
-                          type="button"
-                          onClick={() =>
-                            setRevKeywords((prev) =>
-                              prev.includes(rt.keyword)
-                                ? prev.filter((k) => k !== rt.keyword)
-                                : [...prev, rt.keyword]
-                            )
-                          }
-                          className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+            )}
+
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-slate-700">Rating</p>
+              <div className="flex gap-1.5">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setRevRating(n)}
+                    className={`w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer ${
+                      revRating >= n
+                        ? 'bg-amber-50 border-amber-300 text-amber-500'
+                        : 'bg-white border-slate-200 text-slate-300'
+                    }`}
+                  >
+                    <Star className={`w-5 h-5 ${revRating >= n ? 'fill-amber-400' : ''}`} />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="block text-xs font-semibold text-slate-700 space-y-1">
+              <span>Your Experience (min 10 characters)</span>
+              <textarea
+                rows={3}
+                required
+                minLength={10}
+                value={revComment}
+                onChange={(e) => setRevComment(e.target.value)}
+                placeholder="Share helpful details for Phnom Penh & Cambodia locals..."
+                className="w-full p-3 rounded-xl border border-slate-300 text-xs"
+              />
+            </label>
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-slate-700">Highlight Keywords</p>
+              <div className="flex flex-wrap gap-1.5">
+                {state.reviewTags
+                  .filter((rt) => rt.status === 'approved')
+                  .slice(0, 8)
+                  .map((rt) => {
+                    const active = revKeywords.includes(rt.keyword);
+                    return (
+                      <button
+                        key={rt.id}
+                        type="button"
+                        onClick={() =>
+                          setRevKeywords((prev) =>
                             active
-                              ? 'bg-green-600 border-green-600 text-white'
-                              : 'bg-white border-slate-200 text-slate-700'
-                          }`}
-                        >
-                          {rt.label.en}
-                        </button>
-                      );
-                    })}
-                </div>
+                              ? prev.filter((k) => k !== rt.keyword)
+                              : [...prev, rt.keyword]
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-lg border text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
+                          active
+                            ? 'bg-green-600 border-green-600 text-white'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {active && <Check className="w-3 h-3" />}
+                        <span>{getLocalizedName(rt.label, language)}</span>
+                      </button>
+                    );
+                  })}
               </div>
-              <label className="block text-xs font-medium text-slate-700">
-                Your Review
-                <textarea
-                  rows={3}
-                  value={revComment}
-                  onChange={(e) => setRevComment(e.target.value)}
-                  required
-                  placeholder="Share details about the ambiance, dishes, and service..."
-                  className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
-                />
-              </label>
-              <button
-                type="submit"
-                className="w-full py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl text-sm font-semibold cursor-pointer"
-              >
-                Submit Review
-              </button>
-            </form>
-          </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={revLoading}
+              className="w-full py-3 rounded-xl bg-green-600 hover:bg-green-700 disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer"
+            >
+              {revLoading ? 'Publishing...' : 'Publish Review'}
+            </button>
+          </form>
         </div>
       )}
 
-      {/* Interactive Map Navigation Modal */}
-      {mapModalOpen && (
+      {/* Report Review Modal */}
+      {reportReviewId && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center"
           role="dialog"
           aria-modal="true"
-          aria-label="Shop Map Location"
+          aria-label="Report Review"
         >
-          <div className="bg-white rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl border border-slate-200">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="font-display font-bold text-slate-900 text-base">
-                Map & Directions — {merchant.name}
+          <form
+            onSubmit={handleReportReviewSubmit}
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-3.5 border border-slate-200 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display font-bold text-base text-slate-900 inline-flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-rose-600" />
+                <span>Report Review</span>
               </h2>
               <button
                 type="button"
-                onClick={() => setMapModalOpen(false)}
-                aria-label="Close map modal"
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                onClick={() => setReportReviewId(null)}
+                className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-6 space-y-4">
-              <div className="relative h-56 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center">
-                <svg
-                  viewBox="0 0 400 220"
-                  className="w-full h-full"
-                  aria-label="Stylized Phnom Penh district map"
-                >
-                  <rect width="400" height="220" fill="#F1F5F9" />
-                  <path d="M0 70 H400 M0 150 H400 M110 0 V220 M270 0 V220" stroke="#CBD5E1" strokeWidth="6" />
-                  <path d="M330 0 C320 80 355 140 340 220" stroke="#93C5FD" strokeWidth="26" fill="none" />
-                  <circle cx="195" cy="110" r="28" fill="#16A34A" fillOpacity="0.16" />
-                  <circle cx="195" cy="110" r="8" fill="#16A34A" />
-                </svg>
-                <div className="absolute bottom-3 left-3 bg-white/95 px-3 py-2 rounded-xl border border-slate-200 text-xs shadow-xs">
-                  <p className="font-semibold text-slate-900">{merchant.name}</p>
-                  <p className="text-slate-500 tabular-nums">
-                    {merchant.lat.toFixed(4)}° N, {merchant.lng.toFixed(4)}° E ·{' '}
-                    {merchant.distanceKm.toFixed(1)} km away
-                  </p>
-                </div>
-              </div>
-              <div className="text-sm text-slate-700">
-                <p className="font-semibold text-slate-900">{merchant.address}</p>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {merchant.district}, {merchant.city} · Est. 6 min by tuk-tuk
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setMapModalOpen(false);
-                  showToast(`Turn-by-turn navigation started to ${merchant.name}.`);
-                }}
-                className="w-full py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl text-sm font-semibold cursor-pointer"
-              >
-                Start Navigation
-              </button>
-            </div>
-          </div>
+            <textarea
+              rows={3}
+              required
+              value={reportReason}
+              onChange={(e) => setReportReason(e.target.value)}
+              placeholder="Explain why this review should be reviewed by moderators..."
+              className="w-full p-3 rounded-xl border border-slate-300 text-xs"
+            />
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer"
+            >
+              Submit Report
+            </button>
+          </form>
         </div>
       )}
     </div>

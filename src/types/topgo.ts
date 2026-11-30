@@ -155,7 +155,13 @@ export interface FilterConfig {
   status: ActiveStatus;
 }
 
-export type SortKey = 'nearest' | 'top_rated' | 'most_popular' | 'recommended';
+export type SortKey =
+  | 'nearest'
+  | 'top_rated'
+  | 'most_popular'
+  | 'recommended'
+  | 'price_asc'
+  | 'price_desc';
 
 export interface SortingConfig {
   id: string;
@@ -343,9 +349,13 @@ export interface CommunityPost {
   merchantId?: string;
   title: string;
   content: string;
+  topic?: string;
+  visitRating?: number;
+  wordCount?: number;
   media: CommunityMediaItem[];
   likesCount: number;
   commentsCount: number;
+  likedByCurrentUser?: boolean;
   status: CommunityPostStatus;
   rejectionReason?: string;
   reviewedBy?: string;
@@ -353,6 +363,17 @@ export interface CommunityPost {
   statusHistory: StatusHistoryEntry[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CommunityComment {
+  id: string;
+  postId: string;
+  parentCommentId?: string;
+  authorType: 'user' | 'merchant';
+  authorId: string;
+  authorName: string;
+  content: string;
+  createdAt: string;
 }
 
 export interface CommunityReport {
@@ -417,6 +438,7 @@ export type HomepageSectionId =
   | 'nearby'
   | 'open_near_you'
   | 'group_deals'
+  | 'community_preview'
   | 'recommended';
 
 export interface HomepageSectionConfig {
@@ -546,6 +568,28 @@ export interface UserNotification {
   createdAt: string;
   read: boolean;
   type: 'booking' | 'deal' | 'system';
+}
+
+export interface UserPreferences {
+  bookingUpdates: boolean;
+  dealUpdates: boolean;
+  communityUpdates: boolean;
+  platformAnnouncements: boolean;
+  profileVisibility: 'public' | 'friends_only' | 'private';
+  showSavedInProfile: boolean;
+  showActivityStats: boolean;
+}
+
+export interface UserRecentlyViewedItem {
+  merchantId: string;
+  viewedAt: string;
+}
+
+export interface UserCoordinates {
+  lat: number;
+  lng: number;
+  label: string;
+  source: 'gps' | 'manual';
 }
 
 export interface UserAccount {

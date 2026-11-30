@@ -188,3 +188,57 @@ export function sanitizeUserForAdmin(user: UserAccount, permissions: string[]): 
     piiMasked: true,
   };
 }
+
+export interface UserAuthedRequest extends Request {
+  user?: UserAccount;
+  userToken?: string;
+}
+
+export function createUserSession(db: TopGoDatabase, userId: string): { token: string; expiresAt: number } {
+  const token = crypto.randomBytes(32).toString('hex');
+  const tokenHash = hashToken(token);
+  const expiresAt = Date.now() + SESSION_TTL_MS;
+  db.db
+    .prepare('INSERT INTO user_sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .run(tokenHash, userId, expiresAt, nowTimestamp());
+  return { token, expiresAt };
+}
+
+export function revokeUserSession(db: TopGoDatabase, token: string): void {
+  db.db.prepare('DELETE FROM user_sessions WHERE token_hash = ?').run(hashToken(token));
+}
+
+export function resolveUserFromToken(db: TopGoDatabase, token: string): UserAccount | null {
+  const tokenHash = hashToken(token);
+  const row = db.db
+    .prepare('SELECT user_id, expires_at FROM user_sessions WHERE token_hash = ?')
+    .get(tokenHash) as { user_id: string; expires_at: number } | undefined;
+  if (!row) return null;
+  if (row.expires_at < Date.now()) {
+    db.db.prepare('DELETE FROM user_sessions WHERE token_hash = ?').run(tokenHash);
+    return null;
+  }
+  const user = db.getEntity<UserAccount>('users', row.user_id);
+  if (!user || user.status !== 'active') return null;
+  return user;
+}
+
+export function requireUserAuth(db: TopGoDatabase) {
+  return (req: UserAuthedRequest, res: Response, next: NextFunction): void => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'User authentication required. Please sign in to your TopGo account.' });
+      return;
+    }
+    const token = authHeader.slice(7).trim();
+    const user = resolveUserFromToken(db, token);
+    if (!user) {
+      res.status(401).json({ error: 'User session expired, invalid, or account suspended.' });
+      return;
+    }
+    req.user = user;
+    req.userToken = token;
+    next();
+  };
+}
+
