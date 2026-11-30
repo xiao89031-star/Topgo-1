@@ -36,9 +36,20 @@ import {
   Voucher,
 } from '../types/topgo';
 
-const STORAGE_KEY = 'topgo_ecosystem_state_v1';
+import {
+  type AdminSessionUser,
+  apiRequest,
+  setInMemoryAuthToken,
+} from '../services/platformApi';
 
 interface TopGoContextValue {
+  adminSession: { token: string; admin: AdminSessionUser } | null;
+  setAdminAuth: (token: string, admin: AdminSessionUser) => void;
+  logoutAdmin: () => Promise<void>;
+  hasAdminPermission: (perm: string) => boolean;
+  backendHydrated: boolean;
+  backendError: string | null;
+  refreshFromBackend: () => Promise<void>;
   state: TopGoState;
   activeSystem: ActiveSystem;
   setActiveSystem: (sys: ActiveSystem) => void;
@@ -231,20 +242,6 @@ function swapOrder<T extends { id: string }>(
 }
 
 function loadInitialState(): TopGoState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as TopGoState;
-      if (parsed && Array.isArray(parsed.categories) && Array.isArray(parsed.merchants)) {
-        return {
-          ...parsed,
-          reviewTags: syncReviewTagMentionCounts(parsed.reviews, parsed.reviewTags),
-        };
-      }
-    }
-  } catch {
-    // ignore storage errors
-  }
   return {
     ...INITIAL_TOPGO_STATE,
     reviewTags: syncReviewTagMentionCounts(
@@ -261,17 +258,59 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [language, setLanguage] = useState<Language>('en');
   const [selectedCity, setSelectedCity] = useState<string>('Phnom Penh');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // ignore storage quota
-    }
-  }, [state]);
+  const [adminSession, setAdminSession] = useState<{ token: string; admin: AdminSessionUser } | null>(null);
+  const [backendHydrated, setBackendHydrated] = useState<boolean>(false);
+  const [backendError, setBackendError] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
+  };
+
+  const refreshFromBackend = async () => {
+    const res = await apiRequest<{ state: TopGoState }>('/api/bootstrap');
+    if (res.ok && res.data?.state) {
+      setState(res.data.state);
+      setBackendError(null);
+    } else if (res.error) {
+      setBackendError(res.error);
+    }
+    setBackendHydrated(true);
+  };
+
+  useEffect(() => {
+    void refreshFromBackend();
+  }, []);
+
+  const setAdminAuth = (token: string, admin: AdminSessionUser) => {
+    setInMemoryAuthToken(token);
+    setAdminSession({ token, admin });
+    void refreshFromBackend();
+  };
+
+  const logoutAdmin = async () => {
+    if (adminSession?.token) {
+      await apiRequest('/api/auth/logout', { method: 'POST', token: adminSession.token });
+    }
+    setInMemoryAuthToken(null);
+    setAdminSession(null);
+  };
+
+  const hasAdminPermission = (perm: string): boolean => {
+    if (!adminSession) return false;
+    return adminSession.admin.permissions.includes('*') || adminSession.admin.permissions.includes(perm);
+  };
+
+  const syncBackend = (
+    path: string,
+    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    body?: unknown
+  ) => {
+    void apiRequest(path, { method, body }).then((res) => {
+      if (!res.ok) {
+        showToast(res.error || 'Backend request rejected.');
+      }
+      void refreshFromBackend();
+    });
   };
 
   useEffect(() => {
@@ -281,19 +320,8 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [toastMessage]);
 
   const resetDemoData = () => {
-    localStorage.removeItem(STORAGE_KEY);
-    const fresh = {
-      ...INITIAL_TOPGO_STATE,
-      reviewTags: syncReviewTagMentionCounts(
-        INITIAL_TOPGO_STATE.reviews,
-        INITIAL_TOPGO_STATE.reviewTags
-      ),
-    };
-    setState(fresh);
-    setActiveMerchantId('m_malis');
-    setLanguage('en');
-    setSelectedCity('Phnom Penh');
-    showToast('Prototype demo data restored to initial state.');
+    void refreshFromBackend();
+    showToast('Synchronized latest live state from backend database.');
   };
 
   const value = useMemo<TopGoContextValue>(() => {
@@ -351,35 +379,19 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ),
         };
       });
+      syncBackend('/api/platform/shop-config/categories', 'POST', cat);
       return { ok: true };
     };
 
     const toggleCategoryStatus = (id: string) => {
-      setState((prev) => {
-        const target = prev.categories.find((c) => c.id === id);
-        if (!target) return prev;
-        const nextStatus: ActiveStatus = target.status === 'active' ? 'inactive' : 'active';
-        return {
-          ...prev,
-          categories: prev.categories.map((c) =>
-            c.id === id ? { ...c, status: nextStatus } : c
-          ),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            'Vannak Chhim',
-            'Platform CMS',
-            `${nextStatus === 'active' ? 'Activated' : 'Deactivated'} Category`,
-            `${target.name.en} (${id})`
-          ),
-        };
-      });
+      syncBackend(`/api/platform/shop-config/categories/${id}/toggle`, 'PATCH');
     };
 
     const reorderCategory = (id: string, direction: 'up' | 'down') => {
-      setState((prev) => ({
-        ...prev,
-        categories: swapOrder(prev.categories, id, direction, 'displayOrder'),
-      }));
+      syncBackend(`/api/platform/shop-config/categories/${id}/reorder`, 'PATCH', {
+        direction,
+        field: 'displayOrder',
+      });
     };
 
     const deleteCategoryWithReassign: TopGoContextValue['deleteCategoryWithReassign'] = (
@@ -394,47 +406,20 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           error: 'Category has linked merchants or subcategories. Select a reassignment target first.',
         };
       }
-      setState((prev) => {
-        const cat = prev.categories.find((c) => c.id === id);
-        return {
-          ...prev,
-          categories: prev.categories.filter((c) => c.id !== id),
-          merchants: targetCategoryId
-            ? prev.merchants.map((m) =>
-                m.mainCategoryId === id ? { ...m, mainCategoryId: targetCategoryId } : m
-              )
-            : prev.merchants,
-          subcategories: targetCategoryId
-            ? prev.subcategories.map((s) =>
-                s.parentCategoryId === id ? { ...s, parentCategoryId: targetCategoryId } : s
-              )
-            : prev.subcategories,
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            'Vannak Chhim',
-            'Platform CMS',
-            'Deleted & Reassigned Category',
-            `${cat?.name.en ?? id}${targetCategoryId ? ` → ${targetCategoryId}` : ''}`
-          ),
-        };
-      });
+      const qs = targetCategoryId ? `?targetCategoryId=${encodeURIComponent(targetCategoryId)}` : '';
+      syncBackend(`/api/platform/shop-config/categories/${id}${qs}`, 'DELETE');
       return { ok: true };
     };
 
     const toggleHomepageCategory = (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        categories: prev.categories.map((c) =>
-          c.id === id ? { ...c, showOnHomepage: !c.showOnHomepage } : c
-        ),
-      }));
+      syncBackend(`/api/platform/homepage/categories/${id}/toggle`, 'PATCH');
     };
 
     const reorderHomepageCategory = (id: string, direction: 'up' | 'down') => {
-      setState((prev) => ({
-        ...prev,
-        categories: swapOrder(prev.categories, id, direction, 'homepageOrder'),
-      }));
+      syncBackend(`/api/platform/shop-config/categories/${id}/reorder`, 'PATCH', {
+        direction,
+        field: 'homepageOrder',
+      });
     };
 
     const saveSubcategory: TopGoContextValue['saveSubcategory'] = (sub) => {
@@ -445,71 +430,16 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         sub.id
       );
       if (!check.valid) return { ok: false, error: check.error };
-
-      setState((prev) => {
-        if (sub.id) {
-          return {
-            ...prev,
-            subcategories: prev.subcategories.map((s) =>
-              s.id === sub.id ? { ...s, ...sub, id: sub.id } : s
-            ),
-            auditLogs: appendAudit(
-              prev.auditLogs,
-              'Vannak Chhim',
-              'Platform CMS',
-              'Updated Subcategory',
-              `${sub.name.en} (${sub.id})`
-            ),
-          };
-        }
-        const created: ShopSubcategory = {
-          ...sub,
-          id: makeId('sub'),
-          name: {
-            en: sub.name.en.trim(),
-            zh: sub.name.zh.trim() || sub.name.en.trim(),
-            km: sub.name.km.trim() || sub.name.en.trim(),
-          },
-        };
-        return {
-          ...prev,
-          subcategories: [...prev.subcategories, created],
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            'Vannak Chhim',
-            'Platform CMS',
-            'Created Subcategory',
-            `${created.name.en} (${created.id})`
-          ),
-        };
-      });
+      syncBackend('/api/platform/shop-config/subcategories', 'POST', sub);
       return { ok: true };
     };
 
     const toggleSubcategoryStatus = (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        subcategories: prev.subcategories.map((s) =>
-          s.id === id ? { ...s, status: s.status === 'active' ? 'inactive' : 'active' } : s
-        ),
-      }));
+      syncBackend(`/api/platform/shop-config/subcategories/${id}/toggle`, 'PATCH');
     };
 
     const reorderSubcategory = (id: string, direction: 'up' | 'down') => {
-      setState((prev) => {
-        const target = prev.subcategories.find((s) => s.id === id);
-        if (!target) return prev;
-        const siblings = prev.subcategories.filter(
-          (s) => s.parentCategoryId === target.parentCategoryId
-        );
-        const others = prev.subcategories.filter(
-          (s) => s.parentCategoryId !== target.parentCategoryId
-        );
-        return {
-          ...prev,
-          subcategories: [...others, ...swapOrder(siblings, id, direction, 'displayOrder')],
-        };
-      });
+      syncBackend(`/api/platform/shop-config/subcategories/${id}/reorder`, 'PATCH', { direction });
     };
 
     const deleteSubcategoryWithReassign: TopGoContextValue['deleteSubcategoryWithReassign'] = (
@@ -523,298 +453,110 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           error: 'Subcategory is linked to merchants. Reassign before deleting.',
         };
       }
-      setState((prev) => ({
-        ...prev,
-        subcategories: prev.subcategories.filter((s) => s.id !== id),
-        merchants: prev.merchants.map((m) => {
-          if (!m.subcategoryIds.includes(id)) return m;
-          const next = m.subcategoryIds.filter((sid) => sid !== id);
-          if (targetSubcategoryId && !next.includes(targetSubcategoryId)) {
-            next.push(targetSubcategoryId);
-          }
-          return { ...m, subcategoryIds: next };
-        }),
-      }));
+      const qs = targetSubcategoryId ? `?targetSubcategoryId=${encodeURIComponent(targetSubcategoryId)}` : '';
+      syncBackend(`/api/platform/shop-config/subcategories/${id}${qs}`, 'DELETE');
       return { ok: true };
     };
 
     const saveMerchantTag: TopGoContextValue['saveMerchantTag'] = (tag) => {
-      setState((prev) => {
-        if (tag.id) {
-          return {
-            ...prev,
-            merchantTags: prev.merchantTags.map((t) =>
-              t.id === tag.id ? { ...t, ...tag, id: tag.id } : t
-            ),
-          };
-        }
-        const created: MerchantTag = {
-          ...tag,
-          id: makeId('tag'),
-          name: {
-            en: tag.name.en.trim(),
-            zh: tag.name.zh.trim() || tag.name.en.trim(),
-            km: tag.name.km.trim() || tag.name.en.trim(),
-          },
-        };
-        return {
-          ...prev,
-          merchantTags: [...prev.merchantTags, created],
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            'Vannak Chhim',
-            'Platform CMS',
-            'Created Merchant Tag',
-            created.name.en
-          ),
-        };
-      });
+      syncBackend('/api/platform/shop-config/merchant-tags', 'POST', tag);
     };
 
     const toggleMerchantTagStatus = (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        merchantTags: prev.merchantTags.map((t) =>
-          t.id === id ? { ...t, status: t.status === 'active' ? 'inactive' : 'active' } : t
-        ),
-      }));
+      syncBackend(`/api/platform/shop-config/merchant-tags/${id}/toggle`, 'PATCH');
     };
 
     const updateReviewTagStatus = (id: string, status: ReviewTag['status']) => {
-      setState((prev) => ({
-        ...prev,
-        reviewTags: prev.reviewTags.map((rt) => (rt.id === id ? { ...rt, status } : rt)),
-        auditLogs: appendAudit(
-          prev.auditLogs,
-          'Sreyneath Keo',
-          'Platform CMS',
-          `Review Tag set to ${status}`,
-          id
-        ),
-      }));
+      syncBackend(`/api/platform/reviews/tags/${id}`, 'PATCH', { status });
     };
 
     const savePaymentMethod: TopGoContextValue['savePaymentMethod'] = (pm) => {
-      setState((prev) => {
-        if (pm.id) {
-          return {
-            ...prev,
-            paymentMethods: prev.paymentMethods.map((p) =>
-              p.id === pm.id ? { ...p, ...pm, id: pm.id } : p
-            ),
-          };
-        }
-        const created: PaymentMethod = { ...pm, id: makeId('pm') };
-        return {
-          ...prev,
-          paymentMethods: [...prev.paymentMethods, created],
-          filters: prev.filters.map((f) =>
-            f.referencedEntity === 'payment_methods'
-              ? { ...f, referencedIds: [...(f.referencedIds ?? []), created.id] }
-              : f
-          ),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            'Vannak Chhim',
-            'Platform CMS',
-            'Added Payment Method',
-            created.name
-          ),
-        };
-      });
+      syncBackend('/api/platform/shop-config/payment-methods', 'POST', pm);
     };
 
     const togglePaymentMethodStatus = (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        paymentMethods: prev.paymentMethods.map((p) =>
-          p.id === id ? { ...p, status: p.status === 'active' ? 'inactive' : 'active' } : p
-        ),
-      }));
+      syncBackend(`/api/platform/shop-config/payment-methods/${id}/toggle`, 'PATCH');
     };
 
     const reorderPaymentMethod = (id: string, direction: 'up' | 'down') => {
-      setState((prev) => ({
-        ...prev,
-        paymentMethods: swapOrder(prev.paymentMethods, id, direction, 'displayOrder'),
-      }));
+      syncBackend(`/api/platform/shop-config/payment-methods/${id}/reorder`, 'PATCH', { direction });
     };
 
     const saveFilterConfig: TopGoContextValue['saveFilterConfig'] = (flt) => {
-      setState((prev) => {
-        if (flt.id) {
-          return {
-            ...prev,
-            filters: prev.filters.map((f) =>
-              f.id === flt.id ? { ...f, ...flt, id: flt.id } : f
-            ),
-          };
-        }
-        return {
-          ...prev,
-          filters: [...prev.filters, { ...flt, id: makeId('flt') }],
-        };
-      });
+      syncBackend('/api/platform/shop-config/filters', 'POST', flt);
     };
 
     const toggleFilterStatus = (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        filters: prev.filters.map((f) =>
-          f.id === id ? { ...f, status: f.status === 'active' ? 'inactive' : 'active' } : f
-        ),
-      }));
+      syncBackend(`/api/platform/shop-config/filters/${id}/toggle`, 'PATCH');
     };
 
     const reorderFilter = (id: string, direction: 'up' | 'down') => {
-      setState((prev) => ({
-        ...prev,
-        filters: swapOrder(prev.filters, id, direction, 'displayOrder'),
-      }));
+      syncBackend(`/api/platform/shop-config/filters/${id}/reorder`, 'PATCH', { direction });
     };
 
     const saveSortingConfig = (sort: SortingConfig) => {
-      setState((prev) => ({
-        ...prev,
-        sortingOptions: prev.sortingOptions.map((s) => (s.id === sort.id ? sort : s)),
-      }));
+      syncBackend(`/api/platform/shop-config/sorting/${sort.id}`, 'PUT', sort);
     };
 
     const toggleSortingStatus = (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        sortingOptions: prev.sortingOptions.map((s) =>
-          s.id === id ? { ...s, status: s.status === 'active' ? 'inactive' : 'active' } : s
-        ),
-      }));
+      const target = state.sortingOptions.find((s) => s.id === id);
+      if (!target) return;
+      syncBackend(`/api/platform/shop-config/sorting/${id}`, 'PUT', {
+        ...target,
+        status: target.status === 'active' ? 'inactive' : 'active',
+      });
     };
 
     const reorderSorting = (id: string, direction: 'up' | 'down') => {
-      setState((prev) => ({
-        ...prev,
-        sortingOptions: swapOrder(prev.sortingOptions, id, direction, 'displayOrder'),
-      }));
+      syncBackend(`/api/platform/shop-config/sorting/${id}/reorder`, 'PATCH', { direction });
     };
 
     const saveBanner: TopGoContextValue['saveBanner'] = (banner) => {
-      setState((prev) => {
-        if (banner.id) {
-          return {
-            ...prev,
-            banners: prev.banners.map((b) =>
-              b.id === banner.id ? { ...b, ...banner, id: banner.id } : b
-            ),
-          };
-        }
-        return {
-          ...prev,
-          banners: [...prev.banners, { ...banner, id: makeId('ban') }],
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            'Vannak Chhim',
-            'Platform CMS',
-            'Created Homepage Banner',
-            banner.title
-          ),
-        };
-      });
+      syncBackend('/api/platform/homepage/banners', 'POST', banner);
     };
 
     const toggleBannerStatus = (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        banners: prev.banners.map((b) =>
-          b.id === id ? { ...b, status: b.status === 'active' ? 'inactive' : 'active' } : b
-        ),
-      }));
+      syncBackend(`/api/platform/homepage/banners/${id}/toggle`, 'PATCH');
     };
 
     const reorderBanner = (id: string, direction: 'up' | 'down') => {
-      setState((prev) => ({
-        ...prev,
-        banners: swapOrder(prev.banners, id, direction, 'displayOrder'),
-      }));
+      syncBackend(`/api/platform/homepage/banners/${id}/reorder`, 'PATCH', { direction });
     };
 
     const deleteBanner = (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        banners: prev.banners.filter((b) => b.id !== id),
-      }));
+      syncBackend(`/api/platform/homepage/banners/${id}`, 'DELETE');
     };
 
     const saveFeaturedShop: TopGoContextValue['saveFeaturedShop'] = (fs) => {
-      setState((prev) => {
-        if (fs.id) {
-          return {
-            ...prev,
-            featuredShops: prev.featuredShops.map((f) =>
-              f.id === fs.id ? { ...f, ...fs, id: fs.id } : f
-            ),
-          };
-        }
-        const m = prev.merchants.find((x) => x.id === fs.merchantId);
-        return {
-          ...prev,
-          featuredShops: [...prev.featuredShops, { ...fs, id: makeId('fs') }],
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            'Vannak Chhim',
-            'Platform CMS',
-            'Added Featured Shop',
-            m?.name ?? fs.merchantId
-          ),
-        };
-      });
+      syncBackend('/api/platform/homepage/featured-shops', 'POST', fs);
     };
 
     const toggleFeaturedShopStatus = (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        featuredShops: prev.featuredShops.map((f) =>
-          f.id === id ? { ...f, status: f.status === 'active' ? 'inactive' : 'active' } : f
-        ),
-      }));
+      syncBackend(`/api/platform/homepage/featured-shops/${id}/toggle`, 'PATCH');
     };
 
     const deleteFeaturedShop = (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        featuredShops: prev.featuredShops.filter((f) => f.id !== id),
-      }));
+      syncBackend(`/api/platform/homepage/featured-shops/${id}`, 'DELETE');
     };
 
     const updateRecommendationSettings = (settings: RecommendationSettings) => {
-      setState((prev) => ({
-        ...prev,
-        recommendationSettings: settings,
-        auditLogs: appendAudit(
-          prev.auditLogs,
-          'Vannak Chhim',
-          'Platform CMS',
-          'Updated Recommendation Settings',
-          `Manual: ${settings.manualMerchantIds.length} shops, Auto: ${settings.autoEnabled ? 'On' : 'Off'}`
-        ),
-      }));
+      syncBackend('/api/platform/homepage/recommendations', 'PUT', settings);
     };
 
     const toggleHomepageSection = (id: HomepageSectionConfig['id']) => {
-      setState((prev) => ({
-        ...prev,
-        homepageSections: prev.homepageSections.map((s) =>
-          s.id === id ? { ...s, visible: !s.visible } : s
-        ),
-      }));
+      const target = state.homepageSections.find((s) => s.id === id);
+      if (!target) return;
+      syncBackend(`/api/platform/homepage/sections/${id}`, 'PUT', {
+        ...target,
+        visible: !target.visible,
+      });
     };
 
     const reorderHomepageSection = (
       id: HomepageSectionConfig['id'],
       direction: 'up' | 'down'
     ) => {
-      setState((prev) => ({
-        ...prev,
-        homepageSections: swapOrder(prev.homepageSections, id, direction, 'displayOrder'),
-      }));
+      syncBackend(`/api/platform/homepage/sections/${id}/reorder`, 'PATCH', { direction });
     };
 
     const updateMerchantProfile: TopGoContextValue['updateMerchantProfile'] = (
@@ -838,25 +580,19 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ),
         };
       });
+      if (
+        actorSystem === 'Platform CMS' &&
+        (updates.aiSummaryEnabled !== undefined || updates.aiSummaryOverride !== undefined)
+      ) {
+        syncBackend(`/api/platform/reviews/ai-summary/${merchantId}`, 'PATCH', {
+          aiSummaryEnabled: updates.aiSummaryEnabled,
+          aiSummaryOverride: updates.aiSummaryOverride,
+        });
+      }
     };
 
     const setMerchantStatus = (merchantId: string, status: Merchant['status']) => {
-      setState((prev) => {
-        const target = prev.merchants.find((m) => m.id === merchantId);
-        return {
-          ...prev,
-          merchants: prev.merchants.map((m) =>
-            m.id === merchantId ? { ...m, status } : m
-          ),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            'Vannak Chhim',
-            'Platform CMS',
-            `Set Merchant Status → ${status}`,
-            target?.name ?? merchantId
-          ),
-        };
-      });
+      syncBackend(`/api/platform/merchants/${merchantId}/status`, 'PATCH', { status });
     };
 
     const addMerchantPhoto = (merchantId: string, url: string, caption: string) => {
@@ -882,17 +618,11 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       photoId: string,
       updates: Partial<MerchantPhoto>
     ) => {
-      setState((prev) => ({
-        ...prev,
-        merchants: prev.merchants.map((m) =>
-          m.id === merchantId
-            ? {
-                ...m,
-                photos: m.photos.map((p) => (p.id === photoId ? { ...p, ...updates } : p)),
-              }
-            : m
-        ),
-      }));
+      if (updates.approvalStatus) {
+        syncBackend(`/api/platform/reviews/photos/${merchantId}/${photoId}`, 'PATCH', {
+          approvalStatus: updates.approvalStatus,
+        });
+      }
     };
 
     const setMerchantCoverPhoto = (merchantId: string, photoId: string) => {
@@ -1286,23 +1016,7 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     const moderateReview = (reviewId: string, status: Review['status']) => {
-      setState((prev) => {
-        const nextReviews = prev.reviews.map((r) =>
-          r.id === reviewId ? { ...r, status } : r
-        );
-        return {
-          ...prev,
-          reviews: nextReviews,
-          reviewTags: syncReviewTagMentionCounts(nextReviews, prev.reviewTags),
-          auditLogs: appendAudit(
-            prev.auditLogs,
-            'Sreyneath Keo',
-            'Platform CMS',
-            `Moderated Review → ${status}`,
-            reviewId
-          ),
-        };
-      });
+      syncBackend(`/api/platform/reviews/${reviewId}/status`, 'PATCH', { status });
     };
 
     const reportReview = (reviewId: string, reason: string) => {
@@ -1599,10 +1313,17 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       toggleUserAccountStatus,
       addAdminAccount,
       toggleAdminAccountStatus,
+      adminSession,
+      setAdminAuth,
+      logoutAdmin,
+      hasAdminPermission,
+      backendHydrated,
+      backendError,
+      refreshFromBackend,
       saveMerchantStaff,
       toggleMerchantStaffStatus,
     };
-  }, [state, activeSystem, activeMerchantId, language, selectedCity, toastMessage]);
+  }, [state, activeSystem, activeMerchantId, language, selectedCity, toastMessage, adminSession, backendHydrated, backendError]);
 
   return <TopGoContext.Provider value={value}>{children}</TopGoContext.Provider>;
 };

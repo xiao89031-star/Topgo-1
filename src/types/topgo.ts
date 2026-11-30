@@ -31,6 +31,70 @@ export interface ShopSubcategory {
   status: ActiveStatus;
 }
 
+export interface ProductCategory {
+  id: string;
+  name: LocalizedText;
+  icon?: string;
+  imageUrl?: string;
+  displayOrder: number;
+  status: ActiveStatus;
+}
+
+export interface ProductSubcategory {
+  id: string;
+  parentCategoryId: string;
+  name: LocalizedText;
+  icon?: string;
+  imageUrl?: string;
+  displayOrder: number;
+  status: ActiveStatus;
+}
+
+export interface ShopProductCategoryMapping {
+  id: string;
+  shopCategoryId: string;
+  productCategoryId: string;
+  status: ActiveStatus;
+  updatedAt: string;
+}
+
+export type ProductStatus =
+  | 'draft'
+  | 'pending_review'
+  | 'approved'
+  | 'published'
+  | 'rejected'
+  | 'inactive';
+
+export interface StatusHistoryEntry {
+  status: string;
+  actor: string;
+  reason?: string;
+  timestamp: string;
+}
+
+export interface Product {
+  id: string;
+  merchantId: string;
+  shopName?: string;
+  productCategoryId: string;
+  productSubcategoryId?: string;
+  name: string;
+  description: string;
+  price: number;
+  currency: string;
+  images: string[];
+  sku?: string;
+  stock?: number;
+  status: ProductStatus;
+  rejectionReason?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  statusHistory: StatusHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MerchantTag {
   id: string;
   name: LocalizedText;
@@ -52,6 +116,7 @@ export interface ReviewTag {
 export interface PaymentMethod {
   id: string;
   name: string;
+  labels?: LocalizedText;
   icon: string;
   description: string;
   displayOrder: number;
@@ -59,9 +124,13 @@ export interface PaymentMethod {
 }
 
 export type FilterGroup =
+  | 'category'
+  | 'subcategory'
   | 'price'
   | 'distance'
   | 'availability'
+  | 'rating'
+  | 'merchant_tags'
   | 'reviewer_tags'
   | 'payment_methods';
 
@@ -77,11 +146,11 @@ export interface FilterConfig {
   name: string;
   group: FilterGroup;
   type: FilterType;
-  /** For price/availability/distance static options; tags and payment methods reference stable IDs instead of duplicating data */
   options?: FilterStaticOption[];
-  referencedEntity?: 'review_tags' | 'merchant_tags' | 'payment_methods';
+  referencedEntity?: 'review_tags' | 'merchant_tags' | 'payment_methods' | 'shop_categories';
   referencedIds?: string[];
   displayLocation: 'explore_drawer' | 'explore_quick_bar' | 'both';
+  searchContext?: 'nearby' | 'explore' | 'both';
   displayOrder: number;
   status: ActiveStatus;
 }
@@ -104,6 +173,8 @@ export interface MerchantPhoto {
   approvalStatus: 'approved' | 'pending' | 'rejected';
   uploadedAt: string;
 }
+
+export type MerchantStatus = 'active' | 'pending' | 'rejected' | 'suspended';
 
 export interface Merchant {
   id: string;
@@ -134,7 +205,11 @@ export interface Merchant {
   paymentMethodIds: string[];
   coverPhotoId: string;
   photos: MerchantPhoto[];
-  status: 'active' | 'pending' | 'suspended';
+  status: MerchantStatus;
+  verified?: boolean;
+  reviewReason?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
   aiSummaryEnabled: boolean;
   aiSummaryOverride?: string;
   createdAt: string;
@@ -152,18 +227,38 @@ export interface MenuItem {
   status: ActiveStatus;
 }
 
+export type DealType = 'group_buy' | 'coupon';
+
+export type DealWorkflowStatus =
+  | 'draft'
+  | 'pending_approval'
+  | 'approved'
+  | 'published'
+  | 'rejected'
+  | 'suspended'
+  | 'expired';
+
 export interface GroupDeal {
   id: string;
   merchantId: string;
   title: string;
   description: string;
+  dealType?: DealType;
   originalPrice: number;
   dealPrice: number;
   stock: number;
   soldCount: number;
+  claimLimitPerUser?: number;
+  redemptionRules?: string;
   validFrom: string;
   validTo: string;
+  /** Derived backward-compatible flag for User App / Merchant CMS consumers ('active' only when approved/published & valid) */
   status: ActiveStatus;
+  workflowStatus?: DealWorkflowStatus;
+  reviewReason?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  statusHistory?: StatusHistoryEntry[];
   image: string;
 }
 
@@ -179,7 +274,7 @@ export interface Voucher {
   pricePaid: number;
   paymentMethodId: string;
   validUntil: string;
-  status: 'active' | 'redeemed' | 'expired';
+  status: 'active' | 'redeemed' | 'expired' | 'voided';
   purchasedAt: string;
   redeemedAt?: string;
   type: 'group_deal' | 'shop_voucher';
@@ -199,6 +294,10 @@ export interface Booking {
   guests: number;
   notes: string;
   status: BookingStatus;
+  cancellationReason?: string;
+  cancelledAt?: string;
+  disputeStatus?: 'none' | 'open' | 'resolved';
+  disputeNotes?: string;
   createdAt: string;
 }
 
@@ -216,6 +315,57 @@ export interface Review {
   merchantReplyAt?: string;
   status: 'approved' | 'pending' | 'hidden' | 'reported';
   reportedReason?: string;
+  createdAt: string;
+}
+
+export type CommunityPostStatus =
+  | 'draft'
+  | 'pending_review'
+  | 'approved'
+  | 'published'
+  | 'rejected'
+  | 'hidden';
+
+export interface CommunityMediaItem {
+  id: string;
+  type: 'image' | 'video';
+  url: string;
+  thumbnailUrl?: string;
+  caption?: string;
+  durationSec?: number;
+}
+
+export interface CommunityPost {
+  id: string;
+  authorType: 'user' | 'merchant';
+  authorId: string;
+  authorName: string;
+  merchantId?: string;
+  title: string;
+  content: string;
+  media: CommunityMediaItem[];
+  likesCount: number;
+  commentsCount: number;
+  status: CommunityPostStatus;
+  rejectionReason?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  statusHistory: StatusHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CommunityReport {
+  id: string;
+  postId: string;
+  reporterId: string;
+  reporterName: string;
+  reason: string;
+  status: 'pending' | 'reviewed' | 'action_taken' | 'dismissed';
+  moderationAction?: string;
+  adminNotes?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
   createdAt: string;
 }
 
@@ -257,22 +407,140 @@ export interface RecommendationSettings {
   minReviewTagThreshold: number;
 }
 
+export type HomepageSectionId =
+  | 'banners'
+  | 'categories'
+  | 'top_rated'
+  | 'top_value'
+  | 'most_popular'
+  | 'featured'
+  | 'nearby'
+  | 'open_near_you'
+  | 'group_deals'
+  | 'recommended';
+
 export interface HomepageSectionConfig {
-  id:
-    | 'banners'
-    | 'categories'
-    | 'top_rated'
-    | 'featured'
-    | 'nearby'
-    | 'group_deals'
-    | 'recommended';
+  id: HomepageSectionId;
   title: LocalizedText;
+  sectionType?:
+    | 'carousel'
+    | 'category_grid'
+    | 'shop_ranking'
+    | 'value_filter'
+    | 'deal_feed'
+    | 'nearby_feed'
+    | 'featured_curated'
+    | 'recommendation';
+  dataSource?: string;
+  selectionRules?: string;
+  locationRequired?: boolean;
+  displayLimit?: number;
+  priceThresholdUsd?: number;
   displayOrder: number;
   visible: boolean;
 }
 
+export interface MembershipLevel {
+  id: string;
+  name: LocalizedText;
+  benefits: string[];
+  upgradeRequirement: string;
+  minPointsRequired: number | null;
+  validityDays: number | null;
+  displayOrder: number;
+  status: ActiveStatus;
+  configurationStatus: 'configured' | 'pending_configuration';
+}
+
+export interface PointsRule {
+  id: string;
+  ruleType: 'earning' | 'deduction';
+  actionKey: string;
+  label: string;
+  pointsAmount: number | null;
+  description: string;
+  status: ActiveStatus;
+  configurationStatus: 'configured' | 'pending_configuration';
+}
+
+export interface PointsTransaction {
+  id: string;
+  userId: string;
+  userName: string;
+  type: 'earn' | 'deduct' | 'manual_adjustment' | 'checkin' | 'referral' | 'reward_redemption';
+  delta: number;
+  balanceAfter: number;
+  reason: string;
+  actor: string;
+  createdAt: string;
+}
+
+export interface DailyCheckinConfig {
+  enabled: boolean;
+  configurationStatus: 'configured' | 'pending_configuration';
+  baseRewardPoints: number | null;
+  consecutiveRules: { day: number; bonusPoints: number | null; label: string }[];
+  updatedAt: string;
+}
+
+export interface RewardItem {
+  id: string;
+  title: string;
+  description: string;
+  pointsRequired: number | null;
+  stock: number | null;
+  redemptionRules: string;
+  status: ActiveStatus;
+  configurationStatus: 'configured' | 'pending_configuration';
+}
+
+export interface ReferralConfig {
+  enabled: boolean;
+  configurationStatus: 'configured' | 'pending_configuration';
+  referrerPoints: number | null;
+  refereePoints: number | null;
+  qualificationRule: string;
+  updatedAt: string;
+}
+
+export interface ReferralRecord {
+  id: string;
+  referrerUserId: string;
+  referrerName: string;
+  refereeUserId: string;
+  refereeName: string;
+  status: 'pending' | 'qualified' | 'rewarded';
+  rewardPoints: number | null;
+  createdAt: string;
+}
+
+export interface NotificationTemplate {
+  id: string;
+  name: string;
+  channel: 'push' | 'in_app';
+  audience: 'users' | 'merchants' | 'both';
+  titleTemplate: string;
+  bodyTemplate: string;
+  status: ActiveStatus;
+  updatedAt: string;
+}
+
+export interface PlatformNotificationDispatch {
+  id: string;
+  templateId?: string;
+  channel: 'push' | 'in_app';
+  targetAudience: 'all_users' | 'specific_user' | 'all_merchants' | 'specific_merchant';
+  targetId?: string;
+  title: string;
+  body: string;
+  deliveryStatus: 'simulated_queued' | 'recorded_in_app' | 'draft';
+  sentBy: string;
+  createdAt: string;
+}
+
 export interface UserNotification {
   id: string;
+  userId?: string;
   title: string;
   body: string;
   createdAt: string;
@@ -292,6 +560,9 @@ export interface UserAccount {
   savedShopIds: string[];
   bookingsCount: number;
   dealsCount: number;
+  membershipLevelId?: string;
+  pointsBalance?: number;
+  piiMasked?: boolean;
 }
 
 export interface TransactionRecord {
@@ -376,9 +647,11 @@ export interface RolePermission {
 export interface AuditLog {
   id: string;
   actor: string;
+  actorId?: string;
   system: 'Platform CMS' | 'Merchant CMS' | 'User App';
   action: string;
   target: string;
+  details?: string;
   timestamp: string;
 }
 
@@ -390,6 +663,16 @@ export interface MerchantStaff {
   role: 'Store Manager' | 'Front Desk' | 'Marketing' | 'Cashier';
   permissions: string[];
   status: ActiveStatus;
+}
+
+export interface SearchLocationSettings {
+  defaultNearbyRadiusKm: number;
+  minNearbyRadiusKm: number;
+  maxNearbyRadiusKm: number;
+  userAdjustableDistance: boolean;
+  locationMode: 'manual_gps';
+  userCommunityModerationMode: 'pending_decision' | 'manual_review' | 'auto_publish_with_reports';
+  topValuePriceThresholdUsd: number;
 }
 
 export interface PlatformSettings {
@@ -407,6 +690,13 @@ export interface PlatformSettings {
   };
   maintenanceMode: boolean;
   autoApprovePhotos: boolean;
+  searchConfig?: SearchLocationSettings;
+  appConfig?: {
+    minSupportedVersion: string;
+    latestVersion: string;
+    forceUpdate: boolean;
+    supportPhone: string;
+  };
 }
 
 export interface ExploreFilterState {
@@ -427,6 +717,10 @@ export interface ExploreFilterState {
 export interface TopGoState {
   categories: ShopCategory[];
   subcategories: ShopSubcategory[];
+  productCategories: ProductCategory[];
+  productSubcategories: ProductSubcategory[];
+  shopProductMappings: ShopProductCategoryMapping[];
+  products: Product[];
   merchantTags: MerchantTag[];
   reviewTags: ReviewTag[];
   paymentMethods: PaymentMethod[];
@@ -438,6 +732,8 @@ export interface TopGoState {
   vouchers: Voucher[];
   bookings: Booking[];
   reviews: Review[];
+  communityPosts: CommunityPost[];
+  communityReports: CommunityReport[];
   banners: HomepageBanner[];
   featuredShops: FeaturedShop[];
   recommendationSettings: RecommendationSettings;
@@ -445,6 +741,15 @@ export interface TopGoState {
   users: UserAccount[];
   currentUserId: string;
   notifications: UserNotification[];
+  notificationTemplates: NotificationTemplate[];
+  notificationDispatches: PlatformNotificationDispatch[];
+  membershipLevels: MembershipLevel[];
+  pointsRules: PointsRule[];
+  pointsTransactions: PointsTransaction[];
+  dailyCheckinConfig: DailyCheckinConfig;
+  rewardsCatalog: RewardItem[];
+  referralConfig: ReferralConfig;
+  referralRecords: ReferralRecord[];
   transactions: TransactionRecord[];
   settlements: SettlementRecord[];
   refunds: RefundRecord[];

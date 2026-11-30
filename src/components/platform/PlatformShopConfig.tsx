@@ -405,13 +405,14 @@ export const PlatformShopConfig: React.FC<{
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
                 <tr>
-                  <th className="px-4 py-3 font-semibold">Category</th>
-                  <th className="px-4 py-3 font-semibold">Chinese (中文)</th>
-                  <th className="px-4 py-3 font-semibold">Khmer (ខ្មែរ)</th>
-                  <th className="px-4 py-3 font-semibold text-center">Order</th>
-                  <th className="px-4 py-3 font-semibold text-right">Shops</th>
-                  <th className="px-4 py-3 font-semibold">Status</th>
-                  <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">Icon / Image</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">English Name</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">Chinese Name</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">Khmer Name</th>
+                  <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">Order</th>
+                  <th className="px-4 py-3 font-semibold text-right whitespace-nowrap">Shops</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">Status</th>
+                  <th className="px-4 py-3 font-semibold text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -419,44 +420,38 @@ export const PlatformShopConfig: React.FC<{
                   const shopCount = state.merchants.filter(
                     (m) => m.mainCategoryId === cat.id
                   ).length;
-                  const hasVisual = Boolean(cat.imageUrl || cat.icon);
                   return (
                     <tr key={cat.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5">
-                          <div
-                            className={`w-9 h-9 rounded-lg overflow-hidden flex items-center justify-center shrink-0 ${
-                              cat.imageUrl
-                                ? 'bg-slate-100 border border-slate-200'
-                                : cat.icon
-                                ? 'bg-orange-50 text-orange-600'
-                                : 'bg-slate-50 border border-dashed border-slate-200 text-slate-400'
-                            }`}
-                          >
-                            <CategoryVisual
-                              icon={cat.icon}
-                              imageUrl={cat.imageUrl}
-                              alt={cat.name.en}
-                              iconClassName="w-4 h-4"
-                              emptyFallback={
-                                <span className="text-[10px] font-medium">—</span>
-                              }
-                            />
-                          </div>
-                          <div>
-                            <span className="font-semibold text-slate-900 block">
-                              {cat.name.en}
-                            </span>
-                            {!hasVisual && (
-                              <span className="text-[10px] text-slate-400">
-                                No icon or image
-                              </span>
-                            )}
-                          </div>
+                        <div
+                          className={`w-9 h-9 rounded-lg overflow-hidden flex items-center justify-center shrink-0 ${
+                            cat.imageUrl
+                              ? 'bg-slate-100 border border-slate-200'
+                              : cat.icon
+                              ? 'bg-orange-50 text-orange-600'
+                              : 'bg-slate-50 border border-dashed border-slate-200 text-slate-400'
+                          }`}
+                        >
+                          <CategoryVisual
+                            icon={cat.icon}
+                            imageUrl={cat.imageUrl}
+                            alt={cat.name.en}
+                            iconClassName="w-4 h-4"
+                            emptyFallback={
+                              <span className="text-[10px] font-medium">—</span>
+                            }
+                          />
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-slate-700">{cat.name.zh}</td>
-                      <td className="px-4 py-3 text-slate-700">{cat.name.km}</td>
+                      <td className="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">
+                        {cat.name.en || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
+                        {cat.name.zh || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700">
+                        {cat.name.km || '—'}
+                      </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-center gap-1 tabular-nums">
                           <button
@@ -936,14 +931,15 @@ export const PlatformShopConfig: React.FC<{
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
                 <tr>
-                  <th className="px-4 py-3 font-semibold">Subcategory</th>
-                  <th className="px-4 py-3 font-semibold">Parent Category</th>
-                  <th className="px-4 py-3 font-semibold">Chinese (中文)</th>
-                  <th className="px-4 py-3 font-semibold">Khmer (ខ្មែរ)</th>
-                  <th className="px-4 py-3 font-semibold text-center">Order</th>
-                  <th className="px-4 py-3 font-semibold text-right">Merchants</th>
-                  <th className="px-4 py-3 font-semibold">Status</th>
-                  <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">Icon / Image</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">English Name</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">Chinese Name</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">Khmer Name</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">Parent Category</th>
+                  <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">Order</th>
+                  <th className="px-4 py-3 font-semibold text-right whitespace-nowrap">Merchants</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">Status</th>
+                  <th className="px-4 py-3 font-semibold text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -955,36 +951,38 @@ export const PlatformShopConfig: React.FC<{
                   return (
                     <tr key={sub.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5">
-                          <div
-                            className={`w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center shrink-0 ${
-                              sub.imageUrl
-                                ? 'bg-slate-100 border border-slate-200'
-                                : sub.icon
-                                ? 'bg-orange-50 text-orange-600'
-                                : 'bg-slate-50 border border-dashed border-slate-200 text-slate-400'
-                            }`}
-                          >
-                            <CategoryVisual
-                              icon={sub.icon}
-                              imageUrl={sub.imageUrl}
-                              alt={sub.name.en}
-                              iconClassName="w-4 h-4"
-                              emptyFallback={
-                                <span className="text-[10px] font-medium">—</span>
-                              }
-                            />
-                          </div>
-                          <span className="font-semibold text-slate-900">
-                            {sub.name.en}
-                          </span>
+                        <div
+                          className={`w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center shrink-0 ${
+                            sub.imageUrl
+                              ? 'bg-slate-100 border border-slate-200'
+                              : sub.icon
+                              ? 'bg-orange-50 text-orange-600'
+                              : 'bg-slate-50 border border-dashed border-slate-200 text-slate-400'
+                          }`}
+                        >
+                          <CategoryVisual
+                            icon={sub.icon}
+                            imageUrl={sub.imageUrl}
+                            alt={sub.name.en}
+                            iconClassName="w-4 h-4"
+                            emptyFallback={
+                              <span className="text-[10px] font-medium">—</span>
+                            }
+                          />
                         </div>
                       </td>
-                      <td className="px-4 py-3 font-medium text-slate-700">
+                      <td className="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">
+                        {sub.name.en || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
+                        {sub.name.zh || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700">
+                        {sub.name.km || '—'}
+                      </td>
+                      <td className="px-4 py-3 font-medium text-slate-700 whitespace-nowrap">
                         {parent?.name.en ?? '—'}
                       </td>
-                      <td className="px-4 py-3 text-slate-700">{sub.name.zh}</td>
-                      <td className="px-4 py-3 text-slate-700">{sub.name.km}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-center gap-1 tabular-nums">
                           <button
