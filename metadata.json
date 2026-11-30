@@ -1,0 +1,8 @@
+{
+  "name": "TopGo — Local Discovery & Merchant Platform",
+  "description": "Connected three-system interactive prototype for TopGo: User Discovery App, Platform Admin CMS, and Merchant Store CMS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

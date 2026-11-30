@@ -1,0 +1,456 @@
+export type Language = 'en' | 'zh' | 'km';
+
+export type ActiveSystem = 'user' | 'platform' | 'merchant';
+
+export type ActiveStatus = 'active' | 'inactive';
+
+export interface LocalizedText {
+  en: string;
+  zh: string;
+  km: string;
+}
+
+export interface ShopCategory {
+  id: string;
+  icon: string;
+  name: LocalizedText;
+  displayOrder: number;
+  status: ActiveStatus;
+  showOnHomepage: boolean;
+  homepageOrder: number;
+}
+
+export interface ShopSubcategory {
+  id: string;
+  parentCategoryId: string;
+  name: LocalizedText;
+  icon?: string;
+  displayOrder: number;
+  status: ActiveStatus;
+}
+
+export interface MerchantTag {
+  id: string;
+  name: LocalizedText;
+  categoryGroup: 'amenity' | 'atmosphere' | 'service';
+  displayOrder: number;
+  status: ActiveStatus;
+}
+
+export interface ReviewTag {
+  id: string;
+  keyword: string;
+  label: LocalizedText;
+  language: Language;
+  mentionCount: number;
+  sentiment: 'positive' | 'neutral' | 'negative';
+  status: 'approved' | 'pending' | 'disabled';
+}
+
+export interface PaymentMethod {
+  id: string;
+  name: string;
+  icon: string;
+  description: string;
+  displayOrder: number;
+  status: ActiveStatus;
+}
+
+export type FilterGroup =
+  | 'price'
+  | 'distance'
+  | 'availability'
+  | 'reviewer_tags'
+  | 'payment_methods';
+
+export type FilterType = 'single_select' | 'multiple_select' | 'slider' | 'toggle';
+
+export interface FilterStaticOption {
+  value: string;
+  label: string;
+}
+
+export interface FilterConfig {
+  id: string;
+  name: string;
+  group: FilterGroup;
+  type: FilterType;
+  /** For price/availability/distance static options; tags and payment methods reference stable IDs instead of duplicating data */
+  options?: FilterStaticOption[];
+  referencedEntity?: 'review_tags' | 'merchant_tags' | 'payment_methods';
+  referencedIds?: string[];
+  displayLocation: 'explore_drawer' | 'explore_quick_bar' | 'both';
+  displayOrder: number;
+  status: ActiveStatus;
+}
+
+export type SortKey = 'nearest' | 'top_rated' | 'most_popular' | 'recommended';
+
+export interface SortingConfig {
+  id: string;
+  displayName: LocalizedText;
+  sortKey: SortKey;
+  direction: 'asc' | 'desc';
+  displayOrder: number;
+  status: ActiveStatus;
+}
+
+export interface MerchantPhoto {
+  id: string;
+  url: string;
+  caption: string;
+  approvalStatus: 'approved' | 'pending' | 'rejected';
+  uploadedAt: string;
+}
+
+export interface Merchant {
+  id: string;
+  name: string;
+  description: string;
+  phone: string;
+  email: string;
+  mainCategoryId: string;
+  subcategoryIds: string[];
+  address: string;
+  district: string;
+  city: string;
+  lat: number;
+  lng: number;
+  distanceKm: number;
+  priceLevel: 1 | 2 | 3 | 4;
+  avgPriceUsd: number;
+  businessHours: string;
+  isOpenNow: boolean;
+  openLate: boolean;
+  rating: number;
+  reviewCount: number;
+  popularityScore: number;
+  rankingLabel: string;
+  views: number;
+  favorites: number;
+  merchantTagIds: string[];
+  paymentMethodIds: string[];
+  coverPhotoId: string;
+  photos: MerchantPhoto[];
+  status: 'active' | 'pending' | 'suspended';
+  aiSummaryEnabled: boolean;
+  aiSummaryOverride?: string;
+  createdAt: string;
+}
+
+export interface MenuItem {
+  id: string;
+  merchantId: string;
+  menuCategory: string;
+  name: string;
+  description: string;
+  price: number;
+  image: string;
+  available: boolean;
+  status: ActiveStatus;
+}
+
+export interface GroupDeal {
+  id: string;
+  merchantId: string;
+  title: string;
+  description: string;
+  originalPrice: number;
+  dealPrice: number;
+  stock: number;
+  soldCount: number;
+  validFrom: string;
+  validTo: string;
+  status: ActiveStatus;
+  image: string;
+}
+
+export interface Voucher {
+  id: string;
+  code: string;
+  merchantId: string;
+  dealId?: string;
+  userId: string;
+  customerName: string;
+  title: string;
+  discountLabel: string;
+  pricePaid: number;
+  paymentMethodId: string;
+  validUntil: string;
+  status: 'active' | 'redeemed' | 'expired';
+  purchasedAt: string;
+  redeemedAt?: string;
+  type: 'group_deal' | 'shop_voucher';
+}
+
+export type BookingStatus = 'pending' | 'confirmed' | 'rejected' | 'cancelled' | 'completed';
+
+export interface Booking {
+  id: string;
+  merchantId: string;
+  userId: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  date: string;
+  time: string;
+  guests: number;
+  notes: string;
+  status: BookingStatus;
+  createdAt: string;
+}
+
+export interface Review {
+  id: string;
+  merchantId: string;
+  userId: string;
+  userName: string;
+  rating: number;
+  comment: string;
+  language: Language;
+  extractedKeywords: string[];
+  sentiment: 'positive' | 'neutral' | 'negative';
+  merchantReply?: string;
+  merchantReplyAt?: string;
+  status: 'approved' | 'pending' | 'hidden' | 'reported';
+  reportedReason?: string;
+  createdAt: string;
+}
+
+export interface HomepageBanner {
+  id: string;
+  image: string;
+  title: string;
+  subtitle: string;
+  linkType: 'merchant' | 'category' | 'deal' | 'url';
+  targetId: string;
+  startDate: string;
+  endDate: string;
+  displayOrder: number;
+  status: ActiveStatus;
+}
+
+export interface FeaturedShop {
+  id: string;
+  merchantId: string;
+  displayPosition: number;
+  startDate: string;
+  endDate: string;
+  status: ActiveStatus;
+}
+
+export interface RecommendationWeights {
+  rating: number;
+  reviewCount: number;
+  popularity: number;
+  distance: number;
+  openStatus: number;
+}
+
+export interface RecommendationSettings {
+  manualEnabled: boolean;
+  manualMerchantIds: string[];
+  autoEnabled: boolean;
+  weights: RecommendationWeights;
+  minReviewTagThreshold: number;
+}
+
+export interface HomepageSectionConfig {
+  id:
+    | 'banners'
+    | 'categories'
+    | 'top_rated'
+    | 'featured'
+    | 'nearby'
+    | 'group_deals'
+    | 'recommended';
+  title: LocalizedText;
+  displayOrder: number;
+  visible: boolean;
+}
+
+export interface UserNotification {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  read: boolean;
+  type: 'booking' | 'deal' | 'system';
+}
+
+export interface UserAccount {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  city: string;
+  language: Language;
+  status: 'active' | 'suspended';
+  joinedAt: string;
+  savedShopIds: string[];
+  bookingsCount: number;
+  dealsCount: number;
+}
+
+export interface TransactionRecord {
+  id: string;
+  merchantId: string;
+  userId: string;
+  type: 'deal_purchase' | 'booking_deposit' | 'voucher_redemption' | 'settlement';
+  amount: number;
+  commission: number;
+  netAmount: number;
+  paymentMethodId: string;
+  status: 'completed' | 'pending' | 'refunded';
+  createdAt: string;
+  reference: string;
+}
+
+export interface SettlementRecord {
+  id: string;
+  merchantId: string;
+  period: string;
+  grossAmount: number;
+  commissionFee: number;
+  payoutAmount: number;
+  status: 'paid' | 'processing' | 'scheduled';
+  paidAt?: string;
+}
+
+export interface RefundRecord {
+  id: string;
+  transactionId: string;
+  merchantId: string;
+  userName: string;
+  amount: number;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  requestedAt: string;
+}
+
+export interface MarketingPromotion {
+  id: string;
+  name: string;
+  code: string;
+  discountType: 'percent' | 'fixed';
+  discountValue: number;
+  minSpend: number;
+  usageCount: number;
+  usageLimit: number;
+  startDate: string;
+  endDate: string;
+  status: ActiveStatus;
+}
+
+export interface MarketingCampaign {
+  id: string;
+  name: string;
+  channel: 'In-App Banner' | 'Push Notification' | 'Featured Slot' | 'Voucher Drop';
+  targetCity: string;
+  budgetUsd: number;
+  impressions: number;
+  conversions: number;
+  startDate: string;
+  endDate: string;
+  status: ActiveStatus;
+}
+
+export interface AdminAccount {
+  id: string;
+  name: string;
+  email: string;
+  roleId: string;
+  lastActive: string;
+  status: ActiveStatus;
+}
+
+export interface RolePermission {
+  id: string;
+  name: string;
+  description: string;
+  permissions: string[];
+}
+
+export interface AuditLog {
+  id: string;
+  actor: string;
+  system: 'Platform CMS' | 'Merchant CMS' | 'User App';
+  action: string;
+  target: string;
+  timestamp: string;
+}
+
+export interface MerchantStaff {
+  id: string;
+  merchantId: string;
+  name: string;
+  email: string;
+  role: 'Store Manager' | 'Front Desk' | 'Marketing' | 'Cashier';
+  permissions: string[];
+  status: ActiveStatus;
+}
+
+export interface PlatformSettings {
+  platformName: string;
+  supportEmail: string;
+  defaultCity: string;
+  commissionRatePercent: number;
+  enabledLanguages: Language[];
+  locations: { id: string; city: string; districts: string[]; status: ActiveStatus }[];
+  notifications: {
+    bookingEmail: boolean;
+    merchantApprovalAlert: boolean;
+    reportedReviewAlert: boolean;
+    dailyFinanceDigest: boolean;
+  };
+  maintenanceMode: boolean;
+  autoApprovePhotos: boolean;
+}
+
+export interface ExploreFilterState {
+  search: string;
+  city: string;
+  mainCategoryId: string | 'all';
+  subcategoryId: string | 'all';
+  priceLevels: (1 | 2 | 3 | 4)[];
+  maxDistanceKm: number;
+  openNow: boolean;
+  openLate: boolean;
+  under20: boolean;
+  reviewerTagKeywords: string[];
+  paymentMethodIds: string[];
+  sortKey: SortKey;
+}
+
+export interface TopGoState {
+  categories: ShopCategory[];
+  subcategories: ShopSubcategory[];
+  merchantTags: MerchantTag[];
+  reviewTags: ReviewTag[];
+  paymentMethods: PaymentMethod[];
+  filters: FilterConfig[];
+  sortingOptions: SortingConfig[];
+  merchants: Merchant[];
+  menuItems: MenuItem[];
+  groupDeals: GroupDeal[];
+  vouchers: Voucher[];
+  bookings: Booking[];
+  reviews: Review[];
+  banners: HomepageBanner[];
+  featuredShops: FeaturedShop[];
+  recommendationSettings: RecommendationSettings;
+  homepageSections: HomepageSectionConfig[];
+  users: UserAccount[];
+  currentUserId: string;
+  notifications: UserNotification[];
+  transactions: TransactionRecord[];
+  settlements: SettlementRecord[];
+  refunds: RefundRecord[];
+  promotions: MarketingPromotion[];
+  campaigns: MarketingCampaign[];
+  adminAccounts: AdminAccount[];
+  roles: RolePermission[];
+  auditLogs: AuditLog[];
+  merchantStaff: MerchantStaff[];
+  platformSettings: PlatformSettings;
+}
