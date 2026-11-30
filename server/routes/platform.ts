@@ -28,12 +28,14 @@ import type {
   PlatformNotificationDispatch,
   PlatformSettings,
   PointsRule,
+  PointsTransaction,
   Product,
   ProductCategory,
   ProductStatus,
   ProductSubcategory,
   RecommendationSettings,
   ReferralConfig,
+  RefundRecord,
   Review,
   ReviewTag,
   RewardItem,
@@ -663,7 +665,7 @@ export function createApiRouter(db: TopGoDatabase): express.Router {
       const guard = checkCategoryDeletionGuard(cat.id, merchants, subcategories);
       if (!guard.canDeleteDirectly && !targetCategoryId) {
         res.status(409).json({
-          error: `Reassign ${guard.assignedMerchantCount} shop(s) and ${guard.assignedSubcategoryCount} subcategory(ies) before deleting.`,
+          error: `Reassign ${guard.linkedMerchantCount} shop(s) and ${guard.linkedSubcategoryCount} subcategory(ies) before deleting.`,
         });
         return;
       }
@@ -838,7 +840,7 @@ export function createApiRouter(db: TopGoDatabase): express.Router {
       const guard = checkSubcategoryDeletionGuard(sub.id, merchants);
       if (!guard.canDeleteDirectly && !targetSubcategoryId) {
         res.status(409).json({
-          error: `Reassign ${guard.assignedMerchantCount} shop(s) before deleting this subcategory.`,
+          error: `Reassign ${guard.linkedMerchantCount} shop(s) before deleting this subcategory.`,
         });
         return;
       }

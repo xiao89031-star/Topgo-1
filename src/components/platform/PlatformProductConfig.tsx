@@ -401,12 +401,15 @@ export const PlatformProductConfig: React.FC<{
                       return (
                         <tr key={cat.id} className="hover:bg-slate-50/70">
                           <td className="px-4 py-3">
-                            <CategoryVisual
-                              icon={cat.icon}
-                              imageUrl={cat.imageUrl}
-                              alt={cat.name.en}
-                              sizeClass="w-8 h-8"
-                            />
+                            <div className="w-8 h-8 rounded-lg flex items-center justify-center overflow-hidden bg-slate-100 border border-slate-200 text-orange-600">
+                              <CategoryVisual
+                                icon={cat.icon}
+                                imageUrl={cat.imageUrl}
+                                alt={cat.name.en}
+                                iconClassName="w-4 h-4"
+                                emptyFallback={<span className="text-[10px] font-medium text-slate-400">—</span>}
+                              />
+                            </div>
                           </td>
                           <td className="px-4 py-3 font-semibold text-slate-900">{cat.name.en}</td>
                           <td className="px-4 py-3 text-slate-700">{cat.name.zh}</td>
@@ -511,12 +514,15 @@ export const PlatformProductConfig: React.FC<{
                       return (
                         <tr key={sub.id} className="hover:bg-slate-50/70">
                           <td className="px-4 py-3">
-                            <CategoryVisual
-                              icon={sub.icon}
-                              imageUrl={sub.imageUrl}
-                              alt={sub.name.en}
-                              sizeClass="w-8 h-8"
-                            />
+                            <div className="w-8 h-8 rounded-lg flex items-center justify-center overflow-hidden bg-slate-100 border border-slate-200 text-orange-600">
+                              <CategoryVisual
+                                icon={sub.icon}
+                                imageUrl={sub.imageUrl}
+                                alt={sub.name.en}
+                                iconClassName="w-4 h-4"
+                                emptyFallback={<span className="text-[10px] font-medium text-slate-400">—</span>}
+                              />
+                            </div>
                           </td>
                           <td className="px-4 py-3 font-medium text-slate-700">{parent?.name.en ?? '—'}</td>
                           <td className="px-4 py-3 font-semibold text-slate-900">{sub.name.en}</td>
@@ -685,11 +691,12 @@ export const PlatformProductConfig: React.FC<{
                 </div>
               )}
               <CategoryVisualPicker
-                icon={catIcon}
-                imageUrl={catImageUrl}
+                label="Category Icon or Image"
+                icon={catIcon ?? ''}
+                imageUrl={catImageUrl ?? ''}
                 onChange={({ icon, imageUrl }) => {
-                  setCatIcon(icon);
-                  setCatImageUrl(imageUrl);
+                  setCatIcon(icon || undefined);
+                  setCatImageUrl(imageUrl || undefined);
                 }}
               />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -812,11 +819,12 @@ export const PlatformProductConfig: React.FC<{
                 </select>
               </div>
               <CategoryVisualPicker
-                icon={subIcon}
-                imageUrl={subImageUrl}
+                label="Subcategory Icon or Image"
+                icon={subIcon ?? ''}
+                imageUrl={subImageUrl ?? ''}
                 onChange={({ icon, imageUrl }) => {
-                  setSubIcon(icon);
-                  setSubImageUrl(imageUrl);
+                  setSubIcon(icon || undefined);
+                  setSubImageUrl(imageUrl || undefined);
                 }}
               />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
