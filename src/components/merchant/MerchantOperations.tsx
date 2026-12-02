@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Lock, Plus, Star, Trash2, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Lock, Plus, Star, Trash2, Upload, X } from 'lucide-react';
 import { useTopGo } from '../../context/TopGoContext';
 import { IMG } from '../../data/seed';
 import { Booking, GroupDeal, MenuItem, Merchant } from '../../types/topgo';
@@ -29,6 +29,11 @@ export const MerchantOperations: React.FC<{
   const [miName, setMiName] = useState('');
   const [miDesc, setMiDesc] = useState('');
   const [miPrice, setMiPrice] = useState(12);
+  const [miImage, setMiImage] = useState('');
+  const [miImageName, setMiImageName] = useState('');
+  const [miImageError, setMiImageError] = useState('');
+  const [miDragOver, setMiDragOver] = useState(false);
+  const menuFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Deal Drawer State
   const [dealOpen, setDealOpen] = useState(false);
@@ -52,6 +57,27 @@ export const MerchantOperations: React.FC<{
   if (section === 'menu') {
     const items = state.menuItems.filter((i) => i.merchantId === merchant.id);
 
+    const processMenuImageFile = (file: File) => {
+      const validExt = /\.(png|jpe?g|webp|gif|svg)$/i.test(file.name);
+      if (!file.type.startsWith('image/') && !validExt) {
+        setMiImageError('Please upload a valid image file (PNG, JPG, WebP, GIF, or SVG).');
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        setMiImageError('Product image size must be under 5 MB.');
+        return;
+      }
+      setMiImageError('');
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setMiImage(reader.result);
+          setMiImageName(file.name);
+        }
+      };
+      reader.readAsDataURL(file);
+    };
+
     const openMenuModal = (item?: MenuItem) => {
       if (item) {
         setEditingMenu(item);
@@ -59,13 +85,19 @@ export const MerchantOperations: React.FC<{
         setMiName(item.name);
         setMiDesc(item.description);
         setMiPrice(item.price);
+        setMiImage(item.image || '');
+        setMiImageName('');
       } else {
         setEditingMenu(null);
         setMiCat('Signature Mains');
         setMiName('');
         setMiDesc('');
         setMiPrice(14);
+        setMiImage('');
+        setMiImageName('');
       }
+      setMiImageError('');
+      setMiDragOver(false);
       setMenuOpen(true);
     };
 
@@ -194,6 +226,11 @@ export const MerchantOperations: React.FC<{
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  const resolvedImage = miImage.trim();
+                  if (!resolvedImage) {
+                    setMiImageError('Please upload a product photo or enter an image URL.');
+                    return;
+                  }
                   saveMenuItem({
                     id: editingMenu?.id,
                     merchantId: merchant.id,
@@ -201,18 +238,132 @@ export const MerchantOperations: React.FC<{
                     name: miName.trim(),
                     description: miDesc.trim(),
                     price: miPrice,
-                    image:
-                      editingMenu?.image ??
-                      merchant.photos[0]?.url ??
-                      IMG.malis,
+                    image: resolvedImage,
                     available: editingMenu?.available ?? true,
                     status: editingMenu?.status ?? 'active',
                   });
                   setMenuOpen(false);
                   showToast('Menu item saved to store menu.');
                 }}
-                className="p-6 space-y-4"
+                className="p-6 space-y-4 overflow-y-auto flex-1"
               >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-slate-700">
+                      Product Photo *
+                    </span>
+                    {miImage.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMiImage('');
+                          setMiImageName('');
+                          setMiImageError('');
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-rose-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <input
+                    ref={menuFileInputRef}
+                    type="file"
+                    accept="image/*"
+                    aria-label="Upload menu item product photo"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        processMenuImageFile(file);
+                      }
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+
+                  {!miImage.trim() ? (
+                    <button
+                      type="button"
+                      onClick={() => menuFileInputRef.current?.click()}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setMiDragOver(true);
+                      }}
+                      onDragLeave={() => setMiDragOver(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setMiDragOver(false);
+                        const file = e.dataTransfer.files?.[0];
+                        if (file) {
+                          processMenuImageFile(file);
+                        }
+                      }}
+                      className={`w-full rounded-xl border-2 border-dashed p-5 flex flex-col items-center justify-center text-center transition-colors cursor-pointer ${
+                        miDragOver
+                          ? 'border-orange-500 bg-orange-50/70'
+                          : 'border-slate-200 bg-slate-50/60 hover:border-orange-400 hover:bg-orange-50/30'
+                      }`}
+                    >
+                      <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-orange-600 flex items-center justify-center mb-2">
+                        <Upload className="w-4 h-4" />
+                      </div>
+                      <span className="text-xs font-semibold text-slate-800">
+                        Click or drag to upload product photo
+                      </span>
+                      <span className="text-[11px] text-slate-500 mt-0.5">
+                        Supports PNG, JPG, WebP, GIF (max 5 MB)
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70">
+                      <div className="w-16 h-16 rounded-lg overflow-hidden border border-slate-200 bg-white shrink-0">
+                        <SafeImage
+                          key={miImage}
+                          src={miImage}
+                          alt={miName || 'Product photo preview'}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-slate-900 truncate">
+                          {miImageName || 'Current Product Photo'}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Shown on Merchant Menu & User Shop Detail
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => menuFileInputRef.current?.click()}
+                          className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                        >
+                          <Upload className="w-3 h-3 text-orange-600" />
+                          <span>Upload New Photo</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <input
+                    type="text"
+                    value={miImage.startsWith('data:') ? '' : miImage}
+                    onChange={(e) => {
+                      setMiImage(e.target.value);
+                      setMiImageName('');
+                      setMiImageError('');
+                    }}
+                    placeholder="Or paste product image URL..."
+                    aria-label="Product image URL"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  />
+
+                  {miImageError && (
+                    <p role="alert" className="text-[11px] text-rose-600 font-medium">
+                      {miImageError}
+                    </p>
+                  )}
+                </div>
+
                 <label className="block text-xs font-medium text-slate-700">
                   Menu Category *
                   <input

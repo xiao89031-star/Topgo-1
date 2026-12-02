@@ -1779,7 +1779,7 @@ export const INITIAL_TOPGO_STATE: TopGoState = {
   adminAccounts: [
     {
       id: 'adm_1',
-      name: 'Vannak Chhim',
+      name: 'Ram',
       email: 'vannak@topgo.app',
       roleId: 'role_super',
       lastActive: '5 mins ago',
@@ -2062,12 +2062,12 @@ export const INITIAL_TOPGO_STATE: TopGoState = {
       sku: 'ML-AMOK-01',
       stock: 40,
       status: 'published',
-      reviewedBy: 'Vannak Chhim',
+      reviewedBy: 'Ram',
       reviewedAt: '2026-11-25 14:10',
       statusHistory: [
         { status: 'pending_review', actor: 'Malis Restaurant', timestamp: '2026-11-25 11:00' },
-        { status: 'approved', actor: 'Vannak Chhim', reason: 'Verified menu item and category mapping', timestamp: '2026-11-25 14:10' },
-        { status: 'published', actor: 'Vannak Chhim', timestamp: '2026-11-25 14:10' },
+        { status: 'approved', actor: 'Ram', reason: 'Verified menu item and category mapping', timestamp: '2026-11-25 14:10' },
+        { status: 'published', actor: 'Ram', timestamp: '2026-11-25 14:10' },
       ],
       createdAt: '2026-11-25 11:00',
       updatedAt: '2026-11-25 14:10',
@@ -2333,7 +2333,7 @@ export const INITIAL_TOPGO_STATE: TopGoState = {
       title: 'Seasonal Deal Review Reminder',
       body: 'All new deals require Platform Admin approval before appearing on User App.',
       deliveryStatus: 'recorded_in_app',
-      sentBy: 'Vannak Chhim',
+      sentBy: 'Ram',
       createdAt: '2026-11-28 14:20',
     },
   ],
@@ -2341,7 +2341,7 @@ export const INITIAL_TOPGO_STATE: TopGoState = {
   auditLogs: [
     {
       id: 'log_1',
-      actor: 'Vannak Chhim',
+      actor: 'Ram',
       actorId: 'adm_1',
       system: 'Platform CMS',
       action: 'Updated Featured Shops',

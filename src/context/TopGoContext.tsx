@@ -541,7 +541,7 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ),
             auditLogs: appendAudit(
               prev.auditLogs,
-              'Vannak Chhim',
+              'Ram',
               'Platform CMS',
               'Updated Main Category',
               `${cat.name.en} (${cat.id})`
@@ -566,26 +566,42 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           categories: [...prev.categories, created],
           auditLogs: appendAudit(
             prev.auditLogs,
-            'Vannak Chhim',
+            'Ram',
             'Platform CMS',
             'Created Main Category',
             `${created.name.en} (${created.id})`
           ),
         };
       });
-      syncBackend('/api/platform/shop-config/categories', 'POST', cat);
       return { ok: true };
     };
 
     const toggleCategoryStatus = (id: string) => {
-      syncBackend(`/api/platform/shop-config/categories/${id}/toggle`, 'PATCH');
+      setState((prev) => {
+        const target = prev.categories.find((c) => c.id === id);
+        if (!target) return prev;
+        const nextStatus: ActiveStatus = target.status === 'active' ? 'inactive' : 'active';
+        return {
+          ...prev,
+          categories: prev.categories.map((c) =>
+            c.id === id ? { ...c, status: nextStatus } : c
+          ),
+          auditLogs: appendAudit(
+            prev.auditLogs,
+            'Ram',
+            'Platform CMS',
+            nextStatus === 'active' ? 'Activated Shop Category' : 'Deactivated Shop Category',
+            `${target.name.en} (${target.id})`
+          ),
+        };
+      });
     };
 
     const reorderCategory = (id: string, direction: 'up' | 'down') => {
-      syncBackend(`/api/platform/shop-config/categories/${id}/reorder`, 'PATCH', {
-        direction,
-        field: 'displayOrder',
-      });
+      setState((prev) => ({
+        ...prev,
+        categories: swapOrder(prev.categories, id, direction, 'displayOrder'),
+      }));
     };
 
     const deleteCategoryWithReassign: TopGoContextValue['deleteCategoryWithReassign'] = (
@@ -600,20 +616,49 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           error: 'Category has linked merchants or subcategories. Select a reassignment target first.',
         };
       }
-      const qs = targetCategoryId ? `?targetCategoryId=${encodeURIComponent(targetCategoryId)}` : '';
-      syncBackend(`/api/platform/shop-config/categories/${id}${qs}`, 'DELETE');
+      setState((prev) => {
+        const deleted = prev.categories.find((c) => c.id === id);
+        return {
+          ...prev,
+          categories: prev.categories.filter((c) => c.id !== id),
+          subcategories: targetCategoryId
+            ? prev.subcategories.map((s) =>
+                s.parentCategoryId === id ? { ...s, parentCategoryId: targetCategoryId } : s
+              )
+            : prev.subcategories,
+          merchants: targetCategoryId
+            ? prev.merchants.map((m) =>
+                m.mainCategoryId === id ? { ...m, mainCategoryId: targetCategoryId } : m
+              )
+            : prev.merchants,
+          auditLogs: deleted
+            ? appendAudit(
+                prev.auditLogs,
+                'Ram',
+                'Platform CMS',
+                'Deleted Shop Category',
+                `${deleted.name.en} (${deleted.id})`
+              )
+            : prev.auditLogs,
+        };
+      });
       return { ok: true };
     };
 
     const toggleHomepageCategory = (id: string) => {
-      syncBackend(`/api/platform/homepage/categories/${id}/toggle`, 'PATCH');
+      setState((prev) => ({
+        ...prev,
+        categories: prev.categories.map((c) =>
+          c.id === id ? { ...c, showOnHomepage: !c.showOnHomepage } : c
+        ),
+      }));
     };
 
     const reorderHomepageCategory = (id: string, direction: 'up' | 'down') => {
-      syncBackend(`/api/platform/shop-config/categories/${id}/reorder`, 'PATCH', {
-        direction,
-        field: 'homepageOrder',
-      });
+      setState((prev) => ({
+        ...prev,
+        categories: swapOrder(prev.categories, id, direction, 'homepageOrder'),
+      }));
     };
 
     const saveSubcategory: TopGoContextValue['saveSubcategory'] = (sub) => {
@@ -624,16 +669,96 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         sub.id
       );
       if (!check.valid) return { ok: false, error: check.error };
-      syncBackend('/api/platform/shop-config/subcategories', 'POST', sub);
+      setState((prev) => {
+        if (sub.id) {
+          return {
+            ...prev,
+            subcategories: prev.subcategories.map((s) =>
+              s.id === sub.id
+                ? {
+                    ...s,
+                    ...sub,
+                    id: sub.id,
+                    name: {
+                      en: sub.name.en.trim(),
+                      zh: sub.name.zh.trim() || sub.name.en.trim(),
+                      km: sub.name.km.trim() || sub.name.en.trim(),
+                    },
+                  }
+                : s
+            ),
+            auditLogs: appendAudit(
+              prev.auditLogs,
+              'Ram',
+              'Platform CMS',
+              'Updated Shop Subcategory',
+              `${sub.name.en.trim()} (${sub.id})`
+            ),
+          };
+        }
+        const newId = `sub_${sub.name.en
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_|_$/g, '')}_${Math.random().toString(36).slice(2, 5)}`;
+        const created: ShopSubcategory = {
+          ...sub,
+          id: newId,
+          name: {
+            en: sub.name.en.trim(),
+            zh: sub.name.zh.trim() || sub.name.en.trim(),
+            km: sub.name.km.trim() || sub.name.en.trim(),
+          },
+        };
+        return {
+          ...prev,
+          subcategories: [...prev.subcategories, created],
+          auditLogs: appendAudit(
+            prev.auditLogs,
+            'Ram',
+            'Platform CMS',
+            'Created Shop Subcategory',
+            `${created.name.en} (${created.id})`
+          ),
+        };
+      });
       return { ok: true };
     };
 
     const toggleSubcategoryStatus = (id: string) => {
-      syncBackend(`/api/platform/shop-config/subcategories/${id}/toggle`, 'PATCH');
+      setState((prev) => {
+        const target = prev.subcategories.find((s) => s.id === id);
+        if (!target) return prev;
+        const nextStatus: ActiveStatus = target.status === 'active' ? 'inactive' : 'active';
+        return {
+          ...prev,
+          subcategories: prev.subcategories.map((s) =>
+            s.id === id ? { ...s, status: nextStatus } : s
+          ),
+          auditLogs: appendAudit(
+            prev.auditLogs,
+            'Ram',
+            'Platform CMS',
+            nextStatus === 'active' ? 'Activated Shop Subcategory' : 'Deactivated Shop Subcategory',
+            `${target.name.en} (${target.id})`
+          ),
+        };
+      });
     };
 
     const reorderSubcategory = (id: string, direction: 'up' | 'down') => {
-      syncBackend(`/api/platform/shop-config/subcategories/${id}/reorder`, 'PATCH', { direction });
+      setState((prev) => {
+        const target = prev.subcategories.find((s) => s.id === id);
+        if (!target) return prev;
+        const siblings = prev.subcategories.filter(
+          (s) => s.parentCategoryId === target.parentCategoryId
+        );
+        const reorderedSiblings = swapOrder(siblings, id, direction, 'displayOrder');
+        const reorderedMap = new Map(reorderedSiblings.map((s) => [s.id, s]));
+        return {
+          ...prev,
+          subcategories: prev.subcategories.map((s) => reorderedMap.get(s.id) ?? s),
+        };
+      });
     };
 
     const deleteSubcategoryWithReassign: TopGoContextValue['deleteSubcategoryWithReassign'] = (
@@ -647,8 +772,38 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           error: 'Subcategory is linked to merchants. Reassign before deleting.',
         };
       }
-      const qs = targetSubcategoryId ? `?targetSubcategoryId=${encodeURIComponent(targetSubcategoryId)}` : '';
-      syncBackend(`/api/platform/shop-config/subcategories/${id}${qs}`, 'DELETE');
+      setState((prev) => {
+        const deleted = prev.subcategories.find((s) => s.id === id);
+        return {
+          ...prev,
+          subcategories: prev.subcategories.filter((s) => s.id !== id),
+          merchants: targetSubcategoryId
+            ? prev.merchants.map((m) =>
+                m.subcategoryIds.includes(id)
+                  ? {
+                      ...m,
+                      subcategoryIds: Array.from(
+                        new Set(
+                          m.subcategoryIds.map((sid) =>
+                            sid === id ? targetSubcategoryId : sid
+                          )
+                        )
+                      ),
+                    }
+                  : m
+              )
+            : prev.merchants,
+          auditLogs: deleted
+            ? appendAudit(
+                prev.auditLogs,
+                'Ram',
+                'Platform CMS',
+                'Deleted Shop Subcategory',
+                `${deleted.name.en} (${deleted.id})`
+              )
+            : prev.auditLogs,
+        };
+      });
       return { ok: true };
     };
 
@@ -767,7 +922,7 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ),
           auditLogs: appendAudit(
             prev.auditLogs,
-            actorSystem === 'Merchant CMS' ? target?.name ?? merchantId : 'Vannak Chhim',
+            actorSystem === 'Merchant CMS' ? target?.name ?? merchantId : 'Ram',
             actorSystem,
             'Updated Shop Profile',
             updates.name ?? target?.name ?? merchantId
@@ -1000,7 +1155,7 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             actorSystem === 'Merchant CMS'
               ? merchant?.name ?? 'Merchant'
               : actorSystem === 'Platform CMS'
-              ? 'Vannak Chhim'
+              ? 'Ram'
               : booking.customerName,
             actorSystem,
             `Booking ${status}`,
@@ -1251,9 +1406,10 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         method: 'PATCH',
         body: updates,
       });
-      if (!res.ok) {
+      if (!res.ok || !res.data) {
         return { ok: false, error: res.error ?? 'Could not update preferences.' };
       }
+      setUserMeData((prev) => (prev ? { ...prev, preferences: res.data!.preferences } : prev));
       await refreshUserMe();
       return { ok: true };
     };
@@ -1404,7 +1560,7 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         platformSettings: { ...prev.platformSettings, ...updates },
         auditLogs: appendAudit(
           prev.auditLogs,
-          'Vannak Chhim',
+          'Ram',
           'Platform CMS',
           'Updated Platform Settings',
           Object.keys(updates).join(', ')

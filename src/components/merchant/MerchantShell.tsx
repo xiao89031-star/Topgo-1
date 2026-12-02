@@ -17,6 +17,7 @@ import {
 import { useTopGo } from '../../context/TopGoContext';
 import { StatusLabel, TopGoLogo } from '../shared/TopGoBrand';
 import { MerchantAssetsFinance } from './MerchantAssetsFinance';
+import { MerchantMenuPrototype } from './MerchantMenuPrototype';
 import { MerchantOperations } from './MerchantOperations';
 import { MerchantOverview } from './MerchantOverview';
 import { MerchantProfile } from './MerchantProfile';
@@ -228,8 +229,9 @@ export const MerchantShell: React.FC = () => {
 
           {activeTab === 'profile' && <MerchantProfile merchant={merchant} />}
 
-          {(activeTab === 'menu' ||
-            activeTab === 'deals' ||
+          {activeTab === 'menu' && <MerchantMenuPrototype merchant={merchant} />}
+
+          {(activeTab === 'deals' ||
             activeTab === 'bookings' ||
             activeTab === 'reviews') && (
             <MerchantOperations merchant={merchant} section={activeTab} />

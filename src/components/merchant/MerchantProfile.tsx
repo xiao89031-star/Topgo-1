@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, MapPin } from 'lucide-react';
+import { useCategoryPrototype } from '../../context/CategoryPrototypeContext';
 import { useTopGo } from '../../context/TopGoContext';
 import { getInvalidSubcategoriesForNewMainCategory } from '../../logic/topgoEngine';
 import { Merchant } from '../../types/topgo';
 
 export const MerchantProfile: React.FC<{ merchant: Merchant }> = ({ merchant }) => {
   const { state, updateMerchantProfile, showToast } = useTopGo();
+  const { getActiveMenuCategories, getActiveProductTree } =
+    useCategoryPrototype();
 
   const [name, setName] = useState(merchant.name);
   const [description, setDescription] = useState(merchant.description);
@@ -110,7 +113,7 @@ export const MerchantProfile: React.FC<{ merchant: Merchant }> = ({ merchant }) 
     setMainCategoryId(pendingCategoryId);
     setSubcategoryIds([]);
     setPendingCategoryId(null);
-    showToast('Main Category changed and incompatible Subcategories cleared.');
+    showToast('Shop Category changed and incompatible Shop Subcategories cleared.');
   };
 
   const toggleSubcategory = (id: string) => {
@@ -231,21 +234,21 @@ export const MerchantProfile: React.FC<{ merchant: Merchant }> = ({ merchant }) 
         </div>
       </section>
 
-      {/* 2. Category & Subcategories (Connected to Platform CMS) */}
+      {/* 2. Shop Category & Shop Subcategories (Connected to Platform CMS) */}
       <section className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
         <div>
           <h2 className="font-display font-bold text-slate-900 text-sm">
-            2. Category & Subcategories
+            2. Shop Category &amp; Shop Subcategories
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Select one Main Category from Platform CMS and multiple matching Subcategories. Merchants cannot create custom public categories.
+            Select one Shop Category from Platform CMS and multiple matching Shop Subcategories. Merchants cannot create custom public categories.
           </p>
         </div>
 
         <label className="block text-xs font-medium text-slate-700 max-w-md">
-          Main Category (Single Select)
+          Shop Category (Single Select)
           <select
-            aria-label="Main Category"
+            aria-label="Shop Category"
             value={mainCategoryId}
             onChange={(e) => handleMainCategoryChange(e.target.value)}
             className="mt-1 w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm bg-white"
@@ -260,11 +263,11 @@ export const MerchantProfile: React.FC<{ merchant: Merchant }> = ({ merchant }) 
 
         <div className="space-y-2">
           <span className="block text-xs font-medium text-slate-700">
-            Subcategories (Multiple Select — filtered to active options under selected Main Category)
+            Shop Subcategories (Multiple Select — filtered to active options under selected Shop Category)
           </span>
           {availableSubcategories.length === 0 ? (
             <p className="text-xs text-slate-500 bg-slate-50 p-3 rounded-lg">
-              No active subcategories exist under this Main Category yet. Ask Platform Admin to add subcategories.
+              No active shop subcategories exist under this Shop Category yet. Ask Platform Admin to add subcategories.
             </p>
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -289,6 +292,37 @@ export const MerchantProfile: React.FC<{ merchant: Merchant }> = ({ merchant }) 
             </div>
           )}
         </div>
+
+        {(() => {
+          const activeMenus = getActiveMenuCategories();
+          const activeProdTree = getActiveProductTree();
+          const selectedMain = availableCategories.find((c) => c.id === mainCategoryId);
+          return (
+            <div className="pt-3 border-t border-slate-100 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Shop Category:{' '}
+                <strong className="text-slate-900">
+                  {selectedMain?.name.en ?? 'Unassigned'}
+                </strong>{' '}
+                · Available in Menu Management (all active options):{' '}
+                <span className="tabular-nums font-medium text-slate-800">
+                  {activeProdTree.categories.length} Product Categories
+                </span>{' '}
+                ·{' '}
+                <span className="tabular-nums font-medium text-slate-800">
+                  {activeProdTree.totalSubcategories} Product Subcategories
+                </span>{' '}
+                ·{' '}
+                <span className="tabular-nums font-medium text-slate-800">
+                  {activeMenus.length} Menu Categories
+                </span>
+              </span>
+              <span className="text-slate-400">
+                Public categories are managed by Platform CMS
+              </span>
+            </div>
+          );
+        })()}
       </section>
 
       {/* 3. Location, Hours & Pricing */}
@@ -473,13 +507,13 @@ export const MerchantProfile: React.FC<{ merchant: Merchant }> = ({ merchant }) 
         </div>
       </section>
 
-      {/* Main Category Change Confirmation Dialog */}
+      {/* Shop Category Change Confirmation Dialog */}
       {pendingCategoryId && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Confirm Main Category Change"
+          aria-label="Confirm Shop Category Change"
         >
           <div className="bg-white rounded-xl w-full max-w-md shadow-2xl border border-slate-200 p-6 space-y-4">
             <div className="flex items-start gap-3">
@@ -488,14 +522,14 @@ export const MerchantProfile: React.FC<{ merchant: Merchant }> = ({ merchant }) 
               </div>
               <div>
                 <h2 className="font-display font-bold text-slate-900 text-base">
-                  Confirm Main Category Change
+                  Confirm Shop Category Change
                 </h2>
                 <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Switching your Main Category to{' '}
+                  Switching your Shop Category to{' '}
                   <strong>
                     {state.categories.find((c) => c.id === pendingCategoryId)?.name.en}
                   </strong>{' '}
-                  will clear {invalidForPending.length} incompatible Subcategory selection(s):{' '}
+                  will clear {invalidForPending.length} incompatible Shop Subcategory selection(s):{' '}
                   <strong>{invalidForPending.map((s) => s.name.en).join(', ')}</strong>.
                 </p>
               </div>

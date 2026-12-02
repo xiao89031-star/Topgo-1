@@ -22,31 +22,45 @@ export const TopGoLogo: React.FC<{
   variant: 'green' | 'orange';
   subtitle?: string;
   compact?: boolean;
-}> = ({ variant, subtitle, compact = false }) => {
+  logoSrc?: string;
+}> = ({ variant, subtitle, compact = false, logoSrc }) => {
   const bg = variant === 'green' ? '#16A34A' : '#F97316';
   const accentText = variant === 'green' ? 'text-green-600' : 'text-orange-600';
+  const resolvedLogoSrc =
+    logoSrc ?? (variant === 'orange' ? '/assets/aistudio/image_dba311c1.png' : undefined);
+  const iconSizeClass = compact ? 'w-7 h-7' : 'w-8 h-8';
 
   return (
     <div className="flex items-center gap-2.5 shrink-0 select-none">
-      <svg
-        width={compact ? 28 : 32}
-        height={compact ? 28 : 32}
-        viewBox="0 0 36 36"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-hidden="true"
-        className="shrink-0"
-      >
-        <rect width="36" height="36" rx="10" fill={bg} />
-        <path
-          d="M18 7.5C13.3056 7.5 9.5 11.3056 9.5 16C9.5 21.8 18 28.5 18 28.5C18 28.5 26.5 21.8 26.5 16C26.5 11.3056 22.6944 7.5 18 7.5Z"
-          fill="white"
+      {resolvedLogoSrc ? (
+        <img
+          src={resolvedLogoSrc}
+          alt={subtitle ? `TopGo ${subtitle} logo` : 'TopGo CMS logo'}
+          width={compact ? 28 : 32}
+          height={compact ? 28 : 32}
+          className={`${iconSizeClass} rounded-full object-contain shrink-0`}
         />
-        <path
-          d="M15.2 15.6L18 12.2L21.5 16.5H18.8V19.6H17.2V16.5H14.5L15.2 15.6Z"
-          fill={bg}
-        />
-      </svg>
+      ) : (
+        <svg
+          width={compact ? 28 : 32}
+          height={compact ? 28 : 32}
+          viewBox="0 0 36 36"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+          className="shrink-0"
+        >
+          <rect width="36" height="36" rx="10" fill={bg} />
+          <path
+            d="M18 7.5C13.3056 7.5 9.5 11.3056 9.5 16C9.5 21.8 18 28.5 18 28.5C18 28.5 26.5 21.8 26.5 16C26.5 11.3056 22.6944 7.5 18 7.5Z"
+            fill="white"
+          />
+          <path
+            d="M15.2 15.6L18 12.2L21.5 16.5H18.8V19.6H17.2V16.5H14.5L15.2 15.6Z"
+            fill={bg}
+          />
+        </svg>
+      )}
       <div className="flex flex-col leading-none">
         <span className="font-display font-extrabold tracking-tight text-slate-900 text-lg whitespace-nowrap">
           Top<span className={accentText}>Go</span>

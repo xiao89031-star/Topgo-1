@@ -16,7 +16,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useTopGo } from '../../context/TopGoContext';
 import { TopGoLogo } from '../shared/TopGoBrand';
+import { PlatformCategoryArchitecture } from './PlatformCategoryArchitecture';
 import { PlatformContentReviews } from './PlatformContentReviews';
 import { PlatformCoreModules } from './PlatformCoreModules';
 import { PlatformHomepage } from './PlatformHomepage';
@@ -40,8 +42,9 @@ const SIDEBAR_GROUPS: NavGroup[] = [
     label: 'Configuration',
     icon: <SlidersHorizontal className="w-4 h-4" />,
     children: [
-      { id: 'config_categories', label: 'Categories' },
-      { id: 'config_subcategories', label: 'Subcategories' },
+      { id: 'config_categories', label: 'Shop Categories' },
+      { id: 'prod_categories', label: 'Product Categories' },
+      { id: 'menu_categories', label: 'Menu Categories' },
       { id: 'config_filters', label: 'Filter Management' },
       { id: 'config_tags', label: 'Tags Management' },
       { id: 'config_payments', label: 'Payment Methods' },
@@ -111,6 +114,7 @@ const SIDEBAR_GROUPS: NavGroup[] = [
 ];
 
 export const PlatformShell: React.FC = () => {
+  const { state } = useTopGo();
   const [activeSection, setActiveSection] = useState<string>('overview');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     shop_config: true,
@@ -270,15 +274,32 @@ export const PlatformShell: React.FC = () => {
             </span>
           </div>
           <div className="flex items-center gap-2.5 shrink-0">
-            <div className="text-right hidden sm:block">
-              <p className="text-xs font-semibold text-slate-900 leading-tight">
-                Vannak Chhim
-              </p>
-              <p className="text-[11px] text-slate-500 leading-tight">Super Admin</p>
-            </div>
-            <div className="w-8 h-8 rounded-lg bg-orange-500 text-white font-display font-bold text-xs flex items-center justify-center">
-              VC
-            </div>
+            {(() => {
+              const superAdmin =
+                state.adminAccounts.find((a) => a.id === 'adm_1') ??
+                state.adminAccounts.find((a) => a.roleId === 'role_super');
+              const adminName = superAdmin?.name?.trim() || 'Ram';
+              const adminInitials =
+                adminName
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .map((part) => part[0].toUpperCase())
+                  .join('')
+                  .slice(0, 2) || 'R';
+              return (
+                <>
+                  <div className="text-right hidden sm:block">
+                    <p className="text-xs font-semibold text-slate-900 leading-tight">
+                      {adminName}
+                    </p>
+                    <p className="text-[11px] text-slate-500 leading-tight">Super Admin</p>
+                  </div>
+                  <div className="w-8 h-8 rounded-lg bg-orange-500 text-white font-display font-bold text-xs flex items-center justify-center">
+                    {adminInitials}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </header>
 
@@ -288,12 +309,16 @@ export const PlatformShell: React.FC = () => {
           )}
 
           {(activeSection === 'config_categories' ||
-            activeSection === 'config_subcategories' ||
             activeSection === 'config_filters' ||
             activeSection === 'config_tags' ||
             activeSection === 'config_payments' ||
             activeSection === 'config_sorting') && (
             <PlatformShopConfig subSection={activeSection} />
+          )}
+
+          {(activeSection === 'prod_categories' ||
+            activeSection === 'menu_categories') && (
+            <PlatformCategoryArchitecture subSection={activeSection} />
           )}
 
           {(activeSection === 'home_banners' ||

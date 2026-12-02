@@ -21,6 +21,7 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
+import { useCategoryPrototype } from '../../context/CategoryPrototypeContext';
 import { useTopGo } from '../../context/TopGoContext';
 import { getLocalizedName, t } from '../../logic/i18n';
 import {
@@ -52,8 +53,10 @@ export const UserShopDetail: React.FC<{
     claimShopVoucher,
     showToast,
   } = useTopGo();
+  const { catalogItems, menuCategories, getProductPathLabels } = useCategoryPrototype();
 
-  const [activeTab, setActiveTab] = useState<ShopTab>('products');
+  const [activeTab, setActiveTab] = useState<ShopTab>('menu');
+  const [selectedMenuGroupFilter, setSelectedMenuGroupFilter] = useState<string>('all');
   const [photoIdx, setPhotoIdx] = useState(0);
   const [navigateOpen, setNavigateOpen] = useState(false);
   const [bookingOpen, setBookingOpen] = useState(false);
@@ -91,11 +94,12 @@ export const UserShopDetail: React.FC<{
   );
 
   useEffect(() => {
+    setSelectedMenuGroupFilter('all');
     if (merchant && recordedRef.current !== merchant.id) {
       recordedRef.current = merchant.id;
       void recordShopViewed(merchant.id);
     }
-  }, [merchant, recordShopViewed]);
+  }, [merchant, merchantId, recordShopViewed]);
 
   if (!merchant) {
     return (
@@ -146,9 +150,41 @@ export const UserShopDetail: React.FC<{
   const publishedProducts = state.products.filter(
     (p) => p.merchantId === merchant.id && p.status === 'published'
   );
+  const activeCatalogItems = catalogItems.filter(
+    (item) => item.merchantId === merchant.id && item.status === 'active'
+  );
   const activeMenuItems = state.menuItems.filter(
     (mi) => mi.merchantId === merchant.id && mi.status === 'active'
   );
+  const menuCount =
+    activeCatalogItems.length > 0 ? activeCatalogItems.length : activeMenuItems.length;
+
+  const groupedCatalogByMenuCategory = (() => {
+    const groups = new Map<
+      string,
+      {
+        id: string;
+        label: string;
+        order: number;
+        items: typeof activeCatalogItems;
+      }
+    >();
+
+    for (const item of activeCatalogItems) {
+      const mc = menuCategories.find((m) => m.id === item.menuCategoryId);
+      const groupId = mc?.id ?? item.menuCategoryId ?? 'other';
+      const label = mc ? getLocalizedName(mc.name, language) : 'Menu Items';
+      const order = mc?.displayOrder ?? 999;
+      const existing = groups.get(groupId);
+      if (existing) {
+        existing.items.push(item);
+      } else {
+        groups.set(groupId, { id: groupId, label, order, items: [item] });
+      }
+    }
+
+    return Array.from(groups.values()).sort((a, b) => a.order - b.order);
+  })();
   const liveDeals = state.groupDeals.filter(
     (d) => d.merchantId === merchant.id && d.status === 'active' && d.stock > 0
   );
@@ -431,9 +467,9 @@ export const UserShopDetail: React.FC<{
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {(
             [
+              { id: 'menu', label: `${t(language, 'menu')} (${menuCount})` },
               { id: 'products', label: `${t(language, 'products')} (${publishedProducts.length})` },
               { id: 'deals', label: `${t(language, 'deals')} (${liveDeals.length})` },
-              { id: 'menu', label: `${t(language, 'menu')} (${activeMenuItems.length})` },
               { id: 'reviews', label: `${t(language, 'reviews')} (${approvedReviews.length})` },
               { id: 'photos', label: `${t(language, 'photos')} (${gallery.length})` },
               { id: 'vouchers', label: t(language, 'vouchers') },
@@ -542,10 +578,116 @@ export const UserShopDetail: React.FC<{
           </div>
         )}
 
-        {/* MENU & SERVICES TAB */}
+        {/* MENU & SERVICES TAB (Grouped by Menu Category with separate Product Category / Subcategory metadata) */}
         {activeTab === 'menu' && (
-          <div className="space-y-2.5">
-            {activeMenuItems.length === 0 ? (
+          <div className="space-y-3">
+            {activeCatalogItems.length > 0 ? (
+              <>
+                {groupedCatalogByMenuCategory.length > 1 && (
+                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMenuGroupFilter('all')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border shrink-0 cursor-pointer ${
+                        selectedMenuGroupFilter === 'all'
+                          ? 'bg-green-600 border-green-600 text-white'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      All ({activeCatalogItems.length})
+                    </button>
+                    {groupedCatalogByMenuCategory.map((group) => (
+                      <button
+                        key={group.id}
+                        type="button"
+                        onClick={() => setSelectedMenuGroupFilter(group.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border shrink-0 cursor-pointer ${
+                          selectedMenuGroupFilter === group.id
+                            ? 'bg-green-600 border-green-600 text-white'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {group.label} ({group.items.length})
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {groupedCatalogByMenuCategory
+                  .filter(
+                    (g) => selectedMenuGroupFilter === 'all' || g.id === selectedMenuGroupFilter
+                  )
+                  .map((group) => (
+                    <section key={group.id} className="space-y-2">
+                      <div className="flex items-center justify-between px-1">
+                        <h3 className="font-display font-bold text-xs uppercase tracking-wide text-slate-700 inline-flex items-center gap-1.5">
+                          <UtensilsCrossed className="w-3.5 h-3.5 text-green-600" />
+                          <span>{group.label}</span>
+                        </h3>
+                        <span className="text-[11px] text-slate-400 tabular-nums">
+                          {group.items.length} {group.items.length === 1 ? 'item' : 'items'}
+                        </span>
+                      </div>
+
+                      <div className="space-y-2">
+                        {group.items.map((item) => {
+                          const pathInfo = getProductPathLabels(
+                            item.productCategoryId,
+                            item.productSubcategoryId
+                          );
+                          const prodCatLabel = pathInfo.category
+                            ? getLocalizedName(pathInfo.category.name, language)
+                            : '';
+                          const prodSubLabel = pathInfo.subcategory
+                            ? getLocalizedName(pathInfo.subcategory.name, language)
+                            : '';
+
+                          return (
+                            <div
+                              key={item.id}
+                              className="rounded-2xl bg-white border border-slate-200 p-3 flex gap-3"
+                            >
+                              <div className="w-18 h-18 rounded-xl overflow-hidden bg-slate-100 shrink-0">
+                                <SafeImage src={item.image} alt={item.name} />
+                              </div>
+                              <div className="min-w-0 flex-1 flex flex-col justify-between">
+                                <div>
+                                  <div className="flex items-start justify-between gap-2">
+                                    <p className="font-display font-bold text-xs text-slate-900">
+                                      {item.name}
+                                    </p>
+                                    <span className="font-display font-bold text-xs text-green-700 tabular-nums shrink-0">
+                                      ${item.price.toFixed(2)}
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">
+                                    {item.description || 'Freshly prepared to order.'}
+                                  </p>
+                                </div>
+                                <div className="flex items-center justify-between gap-2 mt-1.5 text-[10px]">
+                                  <span className="text-slate-500 font-medium truncate">
+                                    {prodCatLabel}
+                                    {prodSubLabel ? ` · ${prodSubLabel}` : ''}
+                                  </span>
+                                  {!item.available ? (
+                                    <span className="text-rose-600 font-semibold shrink-0">
+                                      Sold out
+                                    </span>
+                                  ) : (
+                                    <span className="text-emerald-700 font-semibold shrink-0">
+                                      {item.itemType}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  ))}
+              </>
+            ) : activeMenuItems.length === 0 ? (
               <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center text-xs text-slate-500">
                 No menu items listed yet.
               </div>

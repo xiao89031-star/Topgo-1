@@ -570,6 +570,8 @@ export interface UserNotification {
   type: 'booking' | 'deal' | 'system';
 }
 
+export type UserFontPreference = 'default' | 'khmer';
+
 export interface UserPreferences {
   bookingUpdates: boolean;
   dealUpdates: boolean;
@@ -578,6 +580,7 @@ export interface UserPreferences {
   profileVisibility: 'public' | 'friends_only' | 'private';
   showSavedInProfile: boolean;
   showActivityStats: boolean;
+  fontPreference: UserFontPreference;
 }
 
 export interface UserRecentlyViewedItem {

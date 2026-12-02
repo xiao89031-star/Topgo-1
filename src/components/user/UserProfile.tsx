@@ -20,6 +20,7 @@ import {
   Shield,
   Star,
   Ticket,
+  Type,
   User as UserIcon,
   UserCheck,
   Users,
@@ -145,6 +146,7 @@ export const UserProfile: React.FC<{
     profileVisibility: 'public' as const,
     showSavedInProfile: true,
     showActivityStats: true,
+    fontPreference: 'default' as const,
   };
 
   if (!userSession) {
@@ -734,6 +736,62 @@ export const UserProfile: React.FC<{
                 {LANGUAGE_LABELS[lng]}
               </button>
             ))}
+          </div>
+        </div>
+
+        {/* Display Font Toggle (Default vs Dedicated Khmer Font) */}
+        <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-bold text-slate-900 inline-flex items-center gap-1.5">
+              <Type className="w-3.5 h-3.5 text-green-600" />
+              <span>{t(language, 'fontSettings')}</span>
+            </p>
+            <span className="font-preview-khmer text-[11px] text-slate-500">
+              សួស្តី TopGo
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-500 leading-relaxed">
+            {t(language, 'fontSettingsHint')}
+          </p>
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t(language, 'fontSettings')}>
+            {(
+              [
+                { id: 'default', label: t(language, 'defaultFont') },
+                { id: 'khmer', label: t(language, 'khmerFont') },
+              ] as const
+            ).map((opt) => {
+              const selected = (prefs.fontPreference ?? 'default') === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => {
+                    void updateUserPreferences({ fontPreference: opt.id }).then((res) => {
+                      if (res.ok) {
+                        showToast(
+                          opt.id === 'khmer'
+                            ? 'Khmer font (Kantumruy Pro) enabled.'
+                            : 'Default font restored.'
+                        );
+                      } else {
+                        showToast(res.error ?? 'Failed to update font preference.');
+                      }
+                    });
+                  }}
+                  className={`py-2.5 px-3 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                    opt.id === 'khmer' ? 'font-preview-khmer' : ''
+                  } ${
+                    selected
+                      ? 'bg-green-600 border-green-600 text-white'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 

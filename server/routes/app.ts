@@ -340,6 +340,7 @@ export function createAppRouter(db: TopGoDatabase): express.Router {
   router.patch('/preferences', authUser, (req: UserAuthedRequest, res) => {
     const updates = req.body as Partial<UserPreferences>;
     const validVis = ['public', 'friends_only', 'private'] as const;
+    const validFonts = ['default', 'khmer'] as const;
     const clean: Partial<UserPreferences> = {};
     if (typeof updates.bookingUpdates === 'boolean') clean.bookingUpdates = updates.bookingUpdates;
     if (typeof updates.dealUpdates === 'boolean') clean.dealUpdates = updates.dealUpdates;
@@ -352,6 +353,9 @@ export function createAppRouter(db: TopGoDatabase): express.Router {
     }
     if (typeof updates.showSavedInProfile === 'boolean') clean.showSavedInProfile = updates.showSavedInProfile;
     if (typeof updates.showActivityStats === 'boolean') clean.showActivityStats = updates.showActivityStats;
+    if (updates.fontPreference && validFonts.includes(updates.fontPreference)) {
+      clean.fontPreference = updates.fontPreference;
+    }
 
     const preferences = db.setUserPreferences(req.user!.id, clean);
     res.json({ preferences });

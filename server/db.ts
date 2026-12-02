@@ -439,13 +439,13 @@ export class TopGoDatabase {
         claimLimitPerUser: d.claimLimitPerUser ?? 2,
         redemptionRules: d.redemptionRules ?? 'Present digital voucher QR at store counter before expiration.',
         workflowStatus: (d.status === 'active' ? 'published' : 'suspended') as DealWorkflowStatus,
-        reviewedBy: d.status === 'active' ? 'Vannak Chhim' : undefined,
+        reviewedBy: d.status === 'active' ? 'Ram' : undefined,
         reviewedAt: d.status === 'active' ? '2026-11-20 10:00' : undefined,
         statusHistory: [
           { status: 'pending_approval', actor: 'Merchant Submission', timestamp: '2026-11-19 15:00' },
           {
             status: d.status === 'active' ? 'published' : 'suspended',
-            actor: 'Vannak Chhim',
+            actor: 'Ram',
             timestamp: '2026-11-20 10:00',
           },
         ],
@@ -984,6 +984,7 @@ export class TopGoDatabase {
       profileVisibility: 'public',
       showSavedInProfile: true,
       showActivityStats: true,
+      fontPreference: 'default',
     };
     const row = this.db
       .prepare('SELECT payload FROM user_preferences WHERE user_id = ?')

@@ -21,6 +21,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+.font-mode-khmer {
+  --font-display: "Kantumruy Pro", "Noto Sans Khmer", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "Kantumruy Pro", "Noto Sans Khmer", "DM Sans", system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
+  line-height: 1.55;
+}
+
+.font-preview-khmer {
+  font-family: "Kantumruy Pro", "Noto Sans Khmer", system-ui, sans-serif;
+}
+
 /* Subtle horizontal scrollbar hiding for horizontal category/filter strips */
 .no-scrollbar::-webkit-scrollbar {
   display: none;

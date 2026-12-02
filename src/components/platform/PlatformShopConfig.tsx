@@ -65,7 +65,10 @@ export const PlatformShopConfig: React.FC<{
     showToast,
   } = useTopGo();
 
-  // --- Categories State ---
+  // --- Shop Categories & Shop Subcategories State ---
+  const [shopCatTab, setShopCatTab] = useState<'categories' | 'subcategories'>(
+    subSection === 'config_subcategories' ? 'subcategories' : 'categories'
+  );
   const [catSearch, setCatSearch] = useState('');
   const [catStatusFilter, setCatStatusFilter] = useState<'all' | ActiveStatus>('all');
   const [catDrawerOpen, setCatDrawerOpen] = useState(false);
@@ -83,7 +86,7 @@ export const PlatformShopConfig: React.FC<{
   const [deleteCatTarget, setDeleteCatTarget] = useState<ShopCategory | null>(null);
   const [reassignCatId, setReassignCatId] = useState('');
 
-  // --- Subcategories State ---
+  // --- Shop Subcategories State ---
   const [subParentFilter, setSubParentFilter] = useState<string>('all');
   const [subStatusFilter, setSubStatusFilter] = useState<'all' | ActiveStatus>('all');
   const [subDrawerOpen, setSubDrawerOpen] = useState(false);
@@ -269,8 +272,8 @@ export const PlatformShopConfig: React.FC<{
     showToast(editingSub ? `Subcategory "${subEn}" updated.` : `Subcategory "${subEn}" added.`);
   };
 
-  // ===================== 1. CATEGORIES =====================
-  if (subSection === 'config_categories') {
+  // ===================== 1. SHOP CATEGORIES (WITH SHOP SUBCATEGORIES) =====================
+  if (subSection === 'config_categories' || subSection === 'config_subcategories') {
     const catDeleteGuard = deleteCatTarget
       ? checkCategoryDeletionGuard(
           deleteCatTarget.id,
@@ -285,49 +288,102 @@ export const PlatformShopConfig: React.FC<{
     const activeCatPct =
       totalCategories > 0 ? Math.round((activeCategoryCount / totalCategories) * 100) : 0;
 
+    const subGuard = deleteSubTarget
+      ? checkSubcategoryDeletionGuard(deleteSubTarget.id, state.merchants)
+      : null;
+
+    const scopedSubcategories =
+      subParentFilter === 'all'
+        ? state.subcategories
+        : state.subcategories.filter((s) => s.parentCategoryId === subParentFilter);
+    const totalSubcategories = scopedSubcategories.length;
+    const activeSubCount = scopedSubcategories.filter((s) => s.status === 'active').length;
+    const inactiveSubCount = totalSubcategories - activeSubCount;
+    const activeSubPct =
+      totalSubcategories > 0 ? Math.round((activeSubCount / totalSubcategories) * 100) : 0;
+
     return (
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="font-display font-bold text-slate-900 text-xl">
-              Categories
+              Shop Categories
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Platform-wide main categories shared across User Side Home, Explore, and Merchant CMS
+              Classify shops and merchants across User App discovery, shop filters, and Merchant Shop Profiles. Independent from Product Categories.
             </p>
           </div>
+          {shopCatTab === 'categories' ? (
+            <button
+              type="button"
+              onClick={() => openCategoryDrawer()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg transition-colors self-start whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Shop Category</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openSubDrawer()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg transition-colors self-start whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Shop Subcategory</span>
+            </button>
+          )}
+        </div>
+
+        {/* Integrated Shop Categories / Shop Subcategories Switcher */}
+        <div className="inline-flex items-center gap-1 p-1 bg-slate-200/80 rounded-xl">
           <button
             type="button"
-            onClick={() => openCategoryDrawer()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg transition-colors self-start whitespace-nowrap cursor-pointer"
+            onClick={() => setShopCatTab('categories')}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              shopCatTab === 'categories'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
           >
-            <Plus className="w-4 h-4" />
-            <span>Add Category</span>
+            Shop Categories ({state.categories.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setShopCatTab('subcategories')}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              shopCatTab === 'subcategories'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Shop Subcategories ({state.subcategories.length})
           </button>
         </div>
 
-        {/* Categories Dashboard Summary KPIs */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <button
-            type="button"
-            onClick={() => setCatStatusFilter('all')}
-            className={`text-left bg-white rounded-xl border p-4 transition-colors cursor-pointer ${
-              catStatusFilter === 'all'
-                ? 'border-orange-400 ring-1 ring-orange-200'
-                : 'border-slate-200 hover:border-orange-300'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Total Categories</span>
-              <div className="w-8 h-8 rounded-lg bg-orange-50 flex items-center justify-center">
-                <Layers className="w-4 h-4 text-orange-600" />
-              </div>
-            </div>
-            <p className="font-display font-bold text-slate-900 text-2xl mt-2 tabular-nums">
-              {totalCategories}
-            </p>
-            <p className="text-xs text-slate-500 mt-1">All platform categories</p>
-          </button>
+        {shopCatTab === 'categories' ? (
+          <>
+            {/* Shop Categories Summary KPIs */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <button
+                type="button"
+                onClick={() => setCatStatusFilter('all')}
+                className={`text-left bg-white rounded-xl border p-4 transition-colors cursor-pointer ${
+                  catStatusFilter === 'all'
+                    ? 'border-orange-400 ring-1 ring-orange-200'
+                    : 'border-slate-200 hover:border-orange-300'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-500">Total Shop Categories</span>
+                  <div className="w-8 h-8 rounded-lg bg-orange-50 flex items-center justify-center">
+                    <Layers className="w-4 h-4 text-orange-600" />
+                  </div>
+                </div>
+                <p className="font-display font-bold text-slate-900 text-2xl mt-2 tabular-nums">
+                  {totalCategories}
+                </p>
+                <p className="text-xs text-slate-500 mt-1">All shop classification types</p>
+              </button>
 
           <button
             type="button"
@@ -534,18 +590,18 @@ export const PlatformShopConfig: React.FC<{
           </div>
         </div>
 
-        {/* Add/Edit Category Right-Side Drawer */}
+        {/* Add/Edit Shop Category Right-Side Drawer */}
         {catDrawerOpen && (
           <div
             className="fixed inset-0 z-50 bg-slate-900/45 flex justify-end"
             role="dialog"
             aria-modal="true"
-            aria-label={editingCat ? 'Edit Category' : 'Add Category'}
+            aria-label={editingCat ? 'Edit Shop Category' : 'Add Shop Category'}
           >
             <div className="bg-white w-full max-w-md h-full flex flex-col shadow-2xl border-l border-slate-200">
               <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
                 <h2 className="font-display font-bold text-slate-900 text-base">
-                  {editingCat ? 'Edit Category' : 'Add Category'}
+                  {editingCat ? 'Edit Shop Category' : 'Add Shop Category'}
                 </h2>
                 <button
                   type="button"
@@ -597,7 +653,7 @@ export const PlatformShopConfig: React.FC<{
                   />
                 </label>
                 <CategoryVisualPicker
-                  label="Category Icon or Image"
+                  label="Shop Category Icon or Image"
                   icon={catIcon}
                   imageUrl={catImageUrl}
                   onChange={({ icon, imageUrl }) => {
@@ -651,7 +707,7 @@ export const PlatformShopConfig: React.FC<{
                     type="submit"
                     className="flex-1 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-semibold cursor-pointer"
                   >
-                    Save Category
+                    Save Shop Category
                   </button>
                 </div>
               </form>
@@ -783,46 +839,10 @@ export const PlatformShopConfig: React.FC<{
             </div>
           </div>
         )}
-      </div>
-    );
-  }
-
-  // ===================== 2. SUBCATEGORIES =====================
-  if (subSection === 'config_subcategories') {
-    const subGuard = deleteSubTarget
-      ? checkSubcategoryDeletionGuard(deleteSubTarget.id, state.merchants)
-      : null;
-
-    const scopedSubcategories =
-      subParentFilter === 'all'
-        ? state.subcategories
-        : state.subcategories.filter((s) => s.parentCategoryId === subParentFilter);
-    const totalSubcategories = scopedSubcategories.length;
-    const activeSubCount = scopedSubcategories.filter((s) => s.status === 'active').length;
-    const inactiveSubCount = totalSubcategories - activeSubCount;
-    const activeSubPct =
-      totalSubcategories > 0 ? Math.round((activeSubCount / totalSubcategories) * 100) : 0;
-
-    return (
-      <div className="space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="font-display font-bold text-slate-900 text-xl">Subcategories</h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Each Subcategory belongs to one parent Category. Duplicates under the same parent are blocked.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => openSubDrawer()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg self-start cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Subcategory</span>
-          </button>
-        </div>
-
-        {/* Subcategories Dashboard Summary KPIs */}
+          </>
+        ) : (
+          <>
+        {/* Shop Subcategories Summary KPIs */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <button
             type="button"
@@ -834,7 +854,7 @@ export const PlatformShopConfig: React.FC<{
             }`}
           >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Total Subcategories</span>
+              <span className="text-xs font-medium text-slate-500">Total Shop Subcategories</span>
               <div className="w-8 h-8 rounded-lg bg-orange-50 flex items-center justify-center">
                 <Layers className="w-4 h-4 text-orange-600" />
               </div>
@@ -899,14 +919,14 @@ export const PlatformShopConfig: React.FC<{
 
         <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center gap-3">
           <label className="text-xs font-medium text-slate-600 flex items-center gap-2">
-            <span>Parent Category:</span>
+            <span>Parent Shop Category:</span>
             <select
-              aria-label="Filter subcategories by parent category"
+              aria-label="Filter subcategories by parent shop category"
               value={subParentFilter}
               onChange={(e) => setSubParentFilter(e.target.value)}
               className="px-3 py-2 border border-slate-200 rounded-lg text-xs bg-white font-medium"
             >
-              <option value="all">All Categories</option>
+              <option value="all">All Shop Categories</option>
               {state.categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name.en}
@@ -935,7 +955,7 @@ export const PlatformShopConfig: React.FC<{
                   <th className="px-4 py-3 font-semibold whitespace-nowrap">English Name</th>
                   <th className="px-4 py-3 font-semibold whitespace-nowrap">Chinese Name</th>
                   <th className="px-4 py-3 font-semibold whitespace-nowrap">Khmer Name</th>
-                  <th className="px-4 py-3 font-semibold whitespace-nowrap">Parent Category</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">Parent Shop Category</th>
                   <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">Order</th>
                   <th className="px-4 py-3 font-semibold text-right whitespace-nowrap">Merchants</th>
                   <th className="px-4 py-3 font-semibold whitespace-nowrap">Status</th>
@@ -1063,7 +1083,7 @@ export const PlatformShopConfig: React.FC<{
             <div className="bg-white w-full max-w-md h-full flex flex-col shadow-2xl border-l border-slate-200">
               <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
                 <h2 className="font-display font-bold text-slate-900 text-base">
-                  {editingSub ? 'Edit Subcategory' : 'Add Subcategory'}
+                  {editingSub ? 'Edit Shop Subcategory' : 'Add Shop Subcategory'}
                 </h2>
                 <button
                   type="button"
@@ -1084,7 +1104,7 @@ export const PlatformShopConfig: React.FC<{
                   </p>
                 )}
                 <label className="block text-xs font-medium text-slate-700">
-                  Parent Category *
+                  Parent Shop Category *
                   <select
                     value={subParentId}
                     onChange={(e) => setSubParentId(e.target.value)}
@@ -1247,6 +1267,8 @@ export const PlatformShopConfig: React.FC<{
               </div>
             </div>
           </div>
+        )}
+          </>
         )}
       </div>
     );

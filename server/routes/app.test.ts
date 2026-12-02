@@ -88,15 +88,25 @@ test('User App auth, booking ownership check, and profile/preferences persistenc
     assert.equal(okCancel.status, 200);
     assert.equal(okCancel.data.booking.status, 'cancelled');
 
-    // Update preferences
+    // Update preferences including dedicated Khmer font toggle
     const prefRes = await reqJson(`${baseUrl}/api/app/preferences`, {
       method: 'PATCH',
       token: daraToken,
-      body: { profileVisibility: 'private', dealUpdates: false },
+      body: { profileVisibility: 'private', dealUpdates: false, fontPreference: 'khmer' },
     });
     assert.equal(prefRes.status, 200);
     assert.equal(prefRes.data.preferences.profileVisibility, 'private');
     assert.equal(prefRes.data.preferences.dealUpdates, false);
+    assert.equal(prefRes.data.preferences.fontPreference, 'khmer');
+
+    // Invalid fontPreference is ignored and preserves existing valid preference
+    const invalidFontRes = await reqJson(`${baseUrl}/api/app/preferences`, {
+      method: 'PATCH',
+      token: daraToken,
+      body: { fontPreference: 'invalid_font' },
+    });
+    assert.equal(invalidFontRes.status, 200);
+    assert.equal(invalidFontRes.data.preferences.fontPreference, 'khmer');
   });
 });
 

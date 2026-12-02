@@ -9,6 +9,7 @@ import { MerchantShell } from './components/merchant/MerchantShell';
 import { PlatformShell } from './components/platform/PlatformShell';
 import { EcosystemSwitcher } from './components/shared/EcosystemSwitcher';
 import { UserShell } from './components/user/UserShell';
+import { CategoryPrototypeProvider } from './context/CategoryPrototypeContext';
 import { TopGoProvider, useTopGo } from './context/TopGoContext';
 
 const TopGoWorkspace: React.FC = () => {
@@ -39,7 +40,9 @@ const TopGoWorkspace: React.FC = () => {
 export default function App() {
   return (
     <TopGoProvider>
-      <TopGoWorkspace />
+      <CategoryPrototypeProvider>
+        <TopGoWorkspace />
+      </CategoryPrototypeProvider>
     </TopGoProvider>
   );
 }

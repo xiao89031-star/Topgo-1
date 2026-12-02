@@ -173,8 +173,14 @@ export const UserShell: React.FC = () => {
     return false;
   };
 
+  const isKhmerFont = userMeData?.preferences?.fontPreference === 'khmer';
+
   return (
-    <div className="min-h-[calc(100vh-44px)] bg-slate-200/70 flex justify-center">
+    <div
+      className={`min-h-[calc(100vh-44px)] bg-slate-200/70 flex justify-center ${
+        isKhmerFont ? 'font-mode-khmer' : ''
+      }`}
+    >
       {/* Centered Mobile Viewport Container */}
       <div className="w-full max-w-md min-h-[calc(100vh-44px)] bg-slate-50 shadow-xl border-x border-slate-200 relative flex flex-col">
         {/* Sticky Mobile Header */}
