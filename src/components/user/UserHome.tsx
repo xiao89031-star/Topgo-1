@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  CalendarCheck,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Coins,
   Flame,
   Grid2x2,
   Heart,
@@ -17,6 +19,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
+import { useLoyaltyPrototype } from '../../context/LoyaltyPrototypeContext';
 import { useTopGo } from '../../context/TopGoContext';
 import { getLocalizedName, t } from '../../logic/i18n';
 import {
@@ -61,6 +64,7 @@ export const UserHome: React.FC<{
   onOpenExploreProducts: () => void;
   onOpenDeal: (dealId: string) => void;
   onOpenCommunity: () => void;
+  onOpenLoyaltySection?: (subView: 'checkin' | 'rewards' | 'points_history' | 'my_rewards') => void;
 }> = ({
   onOpenAskAi,
   onOpenLocation,
@@ -71,6 +75,7 @@ export const UserHome: React.FC<{
   onOpenExploreProducts,
   onOpenDeal,
   onOpenCommunity,
+  onOpenLoyaltySection,
 }) => {
   const {
     state,
@@ -80,6 +85,9 @@ export const UserHome: React.FC<{
     communityFeedPosts,
     toggleSavedShop,
   } = useTopGo();
+  const { pointsSettings, earningMethods, activeLoyaltyUser } = useLoyaltyPrototype();
+  const dailyCheckinPts =
+    earningMethods.find((m) => m.methodKey === 'daily_checkin')?.pointsAmount ?? 5;
 
   const [searchText, setSearchText] = useState('');
   const [bannerIdx, setBannerIdx] = useState(0);
@@ -380,6 +388,49 @@ export const UserHome: React.FC<{
             Map View
           </button>
         </div>
+
+        {/* Loyalty Points & Daily Check-in Strip */}
+        {onOpenLoyaltySection && (
+          <div className="rounded-2xl bg-gradient-to-r from-emerald-700 to-green-700 text-white px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-xs">
+            <button
+              type="button"
+              onClick={() => onOpenLoyaltySection('points_history')}
+              className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                <Coins className="w-4 h-4 text-amber-300" />
+              </div>
+              <div className="min-w-0">
+                <p className="font-display font-extrabold text-xs tabular-nums truncate">
+                  {activeLoyaltyUser.availablePoints.toLocaleString()} {pointsSettings.pointsName}
+                </p>
+                <p className="text-[10px] text-emerald-100 truncate tabular-nums">
+                  {activeLoyaltyUser.consecutiveDays}-day streak ·{' '}
+                  {activeLoyaltyUser.checkedInToday
+                    ? 'Checked in today'
+                    : `+${dailyCheckinPts} pts ready`}
+                </p>
+              </div>
+            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => onOpenLoyaltySection('checkin')}
+                className="px-2.5 py-1.5 rounded-xl bg-white text-emerald-800 text-[11px] font-bold inline-flex items-center gap-1 hover:bg-emerald-50 cursor-pointer"
+              >
+                <CalendarCheck className="w-3.5 h-3.5" />
+                <span>{activeLoyaltyUser.checkedInToday ? 'Streak' : 'Check In'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenLoyaltySection('rewards')}
+                className="px-2.5 py-1.5 rounded-xl bg-white/15 border border-white/25 text-white text-[11px] font-bold hover:bg-white/25 cursor-pointer"
+              >
+                Rewards
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* CMS Ordered Homepage Discovery Sections */}

@@ -20,6 +20,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
+import { useReportPrototype } from '../../context/ReportPrototypeContext';
 import { useTopGo } from '../../context/TopGoContext';
 import { t } from '../../logic/i18n';
 import { computeWordCount, getMerchantDistanceKm } from '../../logic/topgoEngine';
@@ -67,6 +68,7 @@ export const UserCommunity: React.FC<{
     refreshUserMe,
     showToast,
   } = useTopGo();
+  const { enabledReportReasons, submitPrototypeReport } = useReportPrototype();
 
   const [feedTab, setFeedTab] = useState<'new' | 'nearby' | 'top'>('new');
   const [searchQuery, setSearchQuery] = useState('');
@@ -83,9 +85,11 @@ export const UserCommunity: React.FC<{
   const [authorProfile, setAuthorProfile] = useState<PublicAuthorProfile | null>(null);
   const [authorLoading, setAuthorLoading] = useState(false);
 
-  // Report modal
+  // Report modal (UI Prototype — Enabled Report Reasons in CMS Display Order)
   const [reportPost, setReportPost] = useState<CommunityPost | null>(null);
   const [reportReason, setReportReason] = useState('');
+  const [reportAdditionalDescription, setReportAdditionalDescription] = useState('');
+  const [reportError, setReportError] = useState('');
 
   // Composer / Draft Editor modal
   const [composerOpen, setComposerOpen] = useState(false);
@@ -220,20 +224,50 @@ export const UserCommunity: React.FC<{
     showToast('Post link summary copied to clipboard.');
   };
 
-  const handleReportSubmit = async (e: React.FormEvent) => {
+  const openReportModal = (post: CommunityPost) => {
+    setReportPost(post);
+    setReportReason(enabledReportReasons[0]?.name ?? '');
+    setReportAdditionalDescription('');
+    setReportError('');
+  };
+
+  const handleReportSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reportPost || !reportReason.trim()) return;
-    const res = await userApiRequest(`/api/app/community/posts/${reportPost.id}/report`, {
-      method: 'POST',
-      body: { reason: reportReason.trim() },
+    if (!reportPost) return;
+    setReportError('');
+
+    const activeUser =
+      userSession?.user ??
+      state.users.find((u) => u.id === state.currentUserId) ??
+      state.users[0];
+    const reporterName = activeUser?.name || 'Dara Sok';
+    const reporterHandle = `@${reporterName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+    const ownerHandle = `@${reportPost.authorName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+
+    const res = submitPrototypeReport({
+      postId: reportPost.id,
+      postTitle: reportPost.title,
+      postDescription: reportPost.content,
+      postMediaUrl: reportPost.media[0]?.thumbnailUrl || reportPost.media[0]?.url,
+      postOwnerId: reportPost.authorId,
+      postOwnerName: reportPost.authorName,
+      postOwnerUsername: ownerHandle,
+      reporterId: activeUser?.id || 'u_user',
+      reporterName,
+      reporterUsername: reporterHandle,
+      reason: reportReason,
+      additionalDescription: reportAdditionalDescription,
     });
+
     if (!res.ok) {
-      showToast(res.error ?? 'Failed to report post.');
+      setReportError(res.error ?? 'Failed to submit report.');
       return;
     }
+
     setReportPost(null);
     setReportReason('');
-    showToast('Report submitted for Platform Admin review.');
+    setReportAdditionalDescription('');
+    setReportError('');
   };
 
   const openNewComposer = () => {
@@ -679,7 +713,7 @@ export const UserCommunity: React.FC<{
 
                       <button
                         type="button"
-                        onClick={() => setReportPost(post)}
+                        onClick={() => openReportModal(post)}
                         aria-label={t(language, 'report')}
                         className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-rose-600 cursor-pointer"
                       >
@@ -1170,8 +1204,8 @@ export const UserCommunity: React.FC<{
           aria-label="Report Community Post"
         >
           <form
-            onSubmit={(e) => void handleReportSubmit(e)}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-3.5 border border-slate-200"
+            onSubmit={handleReportSubmit}
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-3.5 border border-slate-200 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h2 className="font-display font-bold text-base text-slate-900 inline-flex items-center gap-1.5">
@@ -1181,23 +1215,83 @@ export const UserCommunity: React.FC<{
               <button
                 type="button"
                 onClick={() => setReportPost(null)}
+                aria-label="Close report modal"
                 className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-xs text-slate-500">Reporting "{reportPost.title}"</p>
-            <textarea
-              rows={3}
-              required
-              value={reportReason}
-              onChange={(e) => setReportReason(e.target.value)}
-              placeholder="Reason (spam, misleading offer, inappropriate media)..."
-              className="w-full p-3 rounded-xl border border-slate-300 text-xs"
-            />
+            <p className="text-xs text-slate-500">
+              Reporting <strong className="text-slate-800">"{reportPost.title}"</strong>
+            </p>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-slate-700">
+                Select a reason
+              </p>
+              {enabledReportReasons.length === 0 ? (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  No report reasons are currently available. Please try again later.
+                </div>
+              ) : (
+                <div className="space-y-1.5" role="radiogroup" aria-label="Report reasons">
+                  {enabledReportReasons.map((reasonObj) => {
+                    const selected = reportReason === reasonObj.name;
+                    return (
+                      <label
+                        key={reasonObj.id}
+                        className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-xs cursor-pointer transition-colors ${
+                          selected
+                            ? 'border-green-600 bg-green-50/70 text-slate-900 font-semibold'
+                            : 'border-slate-200 hover:border-slate-300 text-slate-700'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="community_report_reason"
+                          value={reasonObj.name}
+                          checked={selected}
+                          onChange={() => {
+                            setReportReason(reasonObj.name);
+                            setReportError('');
+                          }}
+                          className="accent-green-600"
+                        />
+                        <span>{reasonObj.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="community-report-notes"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                Additional details (Optional)
+              </label>
+              <textarea
+                id="community-report-notes"
+                rows={2}
+                value={reportAdditionalDescription}
+                onChange={(e) => setReportAdditionalDescription(e.target.value)}
+                placeholder="Share any extra context for our moderation team..."
+                className="w-full p-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-green-600"
+              />
+            </div>
+
+            {reportError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                {reportError}
+              </div>
+            )}
+
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer"
+              disabled={enabledReportReasons.length === 0 || !reportReason}
+              className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold cursor-pointer"
             >
               Submit Report
             </button>

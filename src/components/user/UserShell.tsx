@@ -283,6 +283,7 @@ export const UserShell: React.FC = () => {
                 setRoute('community');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
+              onOpenLoyaltySection={openProfileSection}
             />
           )}
 
@@ -345,6 +346,7 @@ export const UserShell: React.FC = () => {
               onOpenBookings={() => setRoute('bookings')}
               onOpenWallet={openWallet}
               onOpenCommunity={() => setRoute('community')}
+              onExploreShops={() => setRoute('nearby')}
             />
           )}
         </main>

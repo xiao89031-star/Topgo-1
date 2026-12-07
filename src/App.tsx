@@ -10,6 +10,8 @@ import { PlatformShell } from './components/platform/PlatformShell';
 import { EcosystemSwitcher } from './components/shared/EcosystemSwitcher';
 import { UserShell } from './components/user/UserShell';
 import { CategoryPrototypeProvider } from './context/CategoryPrototypeContext';
+import { LoyaltyPrototypeProvider } from './context/LoyaltyPrototypeContext';
+import { ReportPrototypeProvider } from './context/ReportPrototypeContext';
 import { TopGoProvider, useTopGo } from './context/TopGoContext';
 
 const TopGoWorkspace: React.FC = () => {
@@ -41,7 +43,11 @@ export default function App() {
   return (
     <TopGoProvider>
       <CategoryPrototypeProvider>
-        <TopGoWorkspace />
+        <LoyaltyPrototypeProvider>
+          <ReportPrototypeProvider>
+            <TopGoWorkspace />
+          </ReportPrototypeProvider>
+        </LoyaltyPrototypeProvider>
       </CategoryPrototypeProvider>
     </TopGoProvider>
   );

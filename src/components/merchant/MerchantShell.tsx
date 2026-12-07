@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import {
+  Award,
   CalendarCheck,
+  ChevronDown,
+  ChevronRight,
   ExternalLink,
   Image as ImageIcon,
   LayoutDashboard,
@@ -17,6 +20,10 @@ import {
 import { useTopGo } from '../../context/TopGoContext';
 import { StatusLabel, TopGoLogo } from '../shared/TopGoBrand';
 import { MerchantAssetsFinance } from './MerchantAssetsFinance';
+import {
+  MerchantLoyaltyPrototype,
+  MerchantLoyaltySection,
+} from './MerchantLoyaltyPrototype';
 import { MerchantMenuPrototype } from './MerchantMenuPrototype';
 import { MerchantOperations } from './MerchantOperations';
 import { MerchantOverview } from './MerchantOverview';
@@ -27,6 +34,10 @@ type MerchantTab =
   | 'profile'
   | 'menu'
   | 'deals'
+  | 'loyalty_dashboard'
+  | 'loyalty_my_rewards'
+  | 'loyalty_redemptions'
+  | 'loyalty_settlement'
   | 'bookings'
   | 'reviews'
   | 'photos'
@@ -53,9 +64,17 @@ const MERCHANT_NAV_ITEMS: MerchantNavItem[] = [
   { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
 ];
 
+const MERCHANT_LOYALTY_SUBITEMS: { id: MerchantLoyaltySection; label: string }[] = [
+  { id: 'loyalty_dashboard', label: 'Rewards Dashboard' },
+  { id: 'loyalty_my_rewards', label: 'My Rewards' },
+  { id: 'loyalty_redemptions', label: 'Redemption Management' },
+  { id: 'loyalty_settlement', label: 'Settlement Summary' },
+];
+
 export const MerchantShell: React.FC = () => {
   const { state, activeMerchantId, setActiveSystem, showToast } = useTopGo();
   const [activeTab, setActiveTab] = useState<MerchantTab>('overview');
+  const [loyaltyExpanded, setLoyaltyExpanded] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const merchant =
@@ -83,12 +102,16 @@ export const MerchantShell: React.FC = () => {
   ).length;
 
   const activeNavLabel =
-    MERCHANT_NAV_ITEMS.find((n) => n.id === activeTab)?.label || 'Overview';
+    MERCHANT_NAV_ITEMS.find((n) => n.id === activeTab)?.label ||
+    MERCHANT_LOYALTY_SUBITEMS.find((n) => n.id === activeTab)?.label ||
+    'Overview';
 
   const handleNavigate = (tab: string) => {
-    const valid = MERCHANT_NAV_ITEMS.some((item) => item.id === tab);
-    if (valid) {
+    const validMain = MERCHANT_NAV_ITEMS.some((item) => item.id === tab);
+    const validLoyalty = MERCHANT_LOYALTY_SUBITEMS.some((item) => item.id === tab);
+    if (validMain || validLoyalty) {
       setActiveTab(tab as MerchantTab);
+      if (validLoyalty) setLoyaltyExpanded(true);
       setMobileMenuOpen(false);
     }
   };
@@ -123,7 +146,74 @@ export const MerchantShell: React.FC = () => {
         aria-label="Merchant CMS sidebar"
         className="flex-1 overflow-y-auto p-3 space-y-0.5"
       >
-        {MERCHANT_NAV_ITEMS.map((item) => {
+        {MERCHANT_NAV_ITEMS.slice(0, 4).map((item) => {
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleNavigate(item.id)}
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                isActive
+                  ? 'bg-orange-500 text-white'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                {item.icon}
+                <span className="truncate">{item.label}</span>
+              </span>
+            </button>
+          );
+        })}
+
+        {/* Loyalty & Rewards Module */}
+        <div className="pt-0.5">
+          <button
+            type="button"
+            aria-expanded={loyaltyExpanded}
+            onClick={() => setLoyaltyExpanded((v) => !v)}
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab.startsWith('loyalty_')
+                ? 'text-orange-700 bg-orange-50/60'
+                : 'text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Award className="w-4 h-4" />
+              <span className="truncate">Loyalty &amp; Rewards</span>
+            </span>
+            {loyaltyExpanded ? (
+              <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+            )}
+          </button>
+
+          {loyaltyExpanded && (
+            <div className="mt-0.5 ml-4 pl-3 border-l border-slate-200 space-y-0.5">
+              {MERCHANT_LOYALTY_SUBITEMS.map((sub) => {
+                const isActive = activeTab === sub.id;
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => handleNavigate(sub.id)}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-orange-500 text-white font-semibold'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {MERCHANT_NAV_ITEMS.slice(4).map((item) => {
           const isActive = activeTab === item.id;
           const badgeCount =
             item.id === 'bookings'
@@ -230,6 +320,14 @@ export const MerchantShell: React.FC = () => {
           {activeTab === 'profile' && <MerchantProfile merchant={merchant} />}
 
           {activeTab === 'menu' && <MerchantMenuPrototype merchant={merchant} />}
+
+          {activeTab.startsWith('loyalty_') && (
+            <MerchantLoyaltyPrototype
+              merchant={merchant}
+              section={activeTab as MerchantLoyaltySection}
+              onNavigate={handleNavigate}
+            />
+          )}
 
           {(activeTab === 'deals' ||
             activeTab === 'bookings' ||

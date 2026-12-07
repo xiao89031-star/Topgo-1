@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Award,
   CalendarCheck,
   ChevronDown,
   ChevronRight,
@@ -10,6 +11,7 @@ import {
   Menu,
   MessageSquareText,
   Settings,
+  ShieldAlert,
   SlidersHorizontal,
   Store,
   Tag,
@@ -22,7 +24,12 @@ import { PlatformCategoryArchitecture } from './PlatformCategoryArchitecture';
 import { PlatformContentReviews } from './PlatformContentReviews';
 import { PlatformCoreModules } from './PlatformCoreModules';
 import { PlatformHomepage } from './PlatformHomepage';
+import {
+  PlatformLoyaltyPrototype,
+  PlatformLoyaltySection,
+} from './PlatformLoyaltyPrototype';
 import { PlatformOverview } from './PlatformOverview';
+import { PlatformReportManagement } from './PlatformReportManagement';
 import { PlatformShopConfig } from './PlatformShopConfig';
 
 interface NavGroup {
@@ -37,6 +44,21 @@ const SIDEBAR_GROUPS: NavGroup[] = [
   { id: 'merchants', label: 'Merchants', icon: <Store className="w-4 h-4" /> },
   { id: 'users', label: 'Users', icon: <Users className="w-4 h-4" /> },
   { id: 'deals', label: 'Group Deals', icon: <Tag className="w-4 h-4" /> },
+  {
+    id: 'loyalty_rewards',
+    label: 'Loyalty & Rewards',
+    icon: <Award className="w-4 h-4" />,
+    children: [
+      { id: 'loyalty_dashboard', label: 'Loyalty Dashboard' },
+      { id: 'loyalty_settings', label: 'Points Settings' },
+      { id: 'loyalty_earning', label: 'Earn Points Settings' },
+      { id: 'loyalty_ledger', label: 'Points Ledger' },
+      { id: 'loyalty_membership', label: 'Membership Management' },
+      { id: 'loyalty_rewards', label: 'Rewards Management' },
+      { id: 'loyalty_settlement', label: 'Merchant Settlement' },
+      { id: 'loyalty_reports', label: 'Points Reports' },
+    ],
+  },
   {
     id: 'shop_config',
     label: 'Configuration',
@@ -73,6 +95,12 @@ const SIDEBAR_GROUPS: NavGroup[] = [
       { id: 'content_review_tags', label: 'Review Tags' },
       { id: 'content_ai_summary', label: 'AI Review Summary' },
     ],
+  },
+  {
+    id: 'content_moderation',
+    label: 'Content Moderation',
+    icon: <ShieldAlert className="w-4 h-4" />,
+    children: [{ id: 'moderation_reports', label: 'Report Management' }],
   },
   { id: 'bookings', label: 'Booking Management', icon: <CalendarCheck className="w-4 h-4" /> },
   {
@@ -117,9 +145,11 @@ export const PlatformShell: React.FC = () => {
   const { state } = useTopGo();
   const [activeSection, setActiveSection] = useState<string>('overview');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    loyalty_rewards: true,
     shop_config: true,
     homepage_mgmt: true,
     content_reviews: false,
+    content_moderation: true,
     marketing: false,
     finance: false,
     settings: false,
@@ -321,6 +351,13 @@ export const PlatformShell: React.FC = () => {
             <PlatformCategoryArchitecture subSection={activeSection} />
           )}
 
+          {activeSection.startsWith('loyalty_') && (
+            <PlatformLoyaltyPrototype
+              section={activeSection as PlatformLoyaltySection}
+              onNavigate={navigateTo}
+            />
+          )}
+
           {(activeSection === 'home_banners' ||
             activeSection === 'home_categories' ||
             activeSection === 'home_featured' ||
@@ -335,6 +372,8 @@ export const PlatformShell: React.FC = () => {
             activeSection === 'content_ai_summary') && (
             <PlatformContentReviews subSection={activeSection} />
           )}
+
+          {activeSection === 'moderation_reports' && <PlatformReportManagement />}
 
           {(activeSection === 'merchants' ||
             activeSection === 'users' ||

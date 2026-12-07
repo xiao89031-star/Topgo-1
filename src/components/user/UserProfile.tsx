@@ -6,9 +6,11 @@ import {
   Bookmark,
   Calendar,
   CalendarCheck,
+  Check,
   ChevronRight,
   Coins,
   Crown,
+  Flame,
   Gift,
   Globe,
   History,
@@ -18,25 +20,38 @@ import {
   MessageSquare,
   Share2,
   Shield,
+  Sparkles,
   Star,
   Ticket,
+  TrendingUp,
   Type,
-  User as UserIcon,
   UserCheck,
   Users,
 } from 'lucide-react';
+import { useLoyaltyPrototype } from '../../context/LoyaltyPrototypeContext';
 import { useTopGo } from '../../context/TopGoContext';
-import { getLocalizedName, LANGUAGE_LABELS, t } from '../../logic/i18n';
+import { LANGUAGE_LABELS, t } from '../../logic/i18n';
 import { Language } from '../../types/topgo';
 import { SafeImage, StatusLabel } from '../shared/TopGoBrand';
+import {
+  UserDailyCheckinView,
+  UserEarnPointsView,
+  UserMyRewardsView,
+  UserPointsHistoryView,
+  UserRewardDetailView,
+  UserRewardsMarketplaceView,
+} from './UserLoyaltyViews';
 
 type ProfileSubView =
   | 'overview'
   | 'checkin'
+  | 'earn_points'
   | 'reviews'
   | 'saved'
   | 'recently_viewed'
   | 'rewards'
+  | 'reward_detail'
+  | 'my_rewards'
   | 'invite'
   | 'membership'
   | 'points_history'
@@ -49,7 +64,15 @@ export const UserProfile: React.FC<{
   onOpenBookings: () => void;
   onOpenWallet: () => void;
   onOpenCommunity: () => void;
-}> = ({ initialSubView = 'overview', onOpenMerchant, onOpenBookings, onOpenWallet, onOpenCommunity }) => {
+  onExploreShops?: () => void;
+}> = ({
+  initialSubView = 'overview',
+  onOpenMerchant,
+  onOpenBookings,
+  onOpenWallet,
+  onOpenCommunity,
+  onExploreShops,
+}) => {
   const {
     state,
     language,
@@ -62,12 +85,20 @@ export const UserProfile: React.FC<{
     toggleSavedShop,
     updateCurrentUserProfile,
     updateUserPreferences,
-    performDailyCheckin,
-    redeemReward,
     markNotificationRead,
     markAllNotificationsRead,
     showToast,
   } = useTopGo();
+
+  const {
+    pointsSettings,
+    earningMethods,
+    membershipLevels,
+    rewards: loyaltyRewards,
+    vouchers: loyaltyVouchers,
+    activeLoyaltyUser,
+    getUserMembershipStatus,
+  } = useLoyaltyPrototype();
 
   const [subView, setSubView] = useState<ProfileSubView>(
     (initialSubView as ProfileSubView) || 'overview'
@@ -84,13 +115,12 @@ export const UserProfile: React.FC<{
     state.users.find((u) => u.id === state.currentUserId) ??
     state.users[0];
 
+  const [selectedRewardId, setSelectedRewardId] = useState<string>('');
   const [editName, setEditName] = useState(currentUser?.name ?? '');
   const [editEmail, setEditEmail] = useState(currentUser?.email ?? '');
   const [editPhone, setEditPhone] = useState(currentUser?.phone ?? '');
   const [editCity, setEditCity] = useState(currentUser?.city ?? 'Phnom Penh');
   const [savingProfile, setSavingProfile] = useState(false);
-  const [checkinStatusMsg, setCheckinStatusMsg] = useState<string | null>(null);
-  const [rewardStatusMsg, setRewardStatusMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (currentUser) {
@@ -101,12 +131,10 @@ export const UserProfile: React.FC<{
     }
   }, [currentUser]);
 
-  const membershipTier = useMemo(() => {
-    const id = currentUser?.membershipLevelId ?? 'tier_member';
-    return (
-      state.membershipLevels.find((m) => m.id === id) ?? state.membershipLevels[0]
-    );
-  }, [state.membershipLevels, currentUser?.membershipLevelId]);
+  const membershipStatus = useMemo(
+    () => getUserMembershipStatus(activeLoyaltyUser.availablePoints),
+    [getUserMembershipStatus, activeLoyaltyUser.availablePoints]
+  );
 
   const savedMerchants = useMemo(
     () =>
@@ -137,7 +165,20 @@ export const UserProfile: React.FC<{
 
   const myBookingsCount = userMeData?.bookings.length ?? currentUser?.bookingsCount ?? 0;
   const myVouchersCount = userMeData?.vouchers.length ?? 0;
-  const myPoints = currentUser?.pointsBalance ?? 0;
+  const loyaltyAvailableVouchersCount = useMemo(
+    () =>
+      loyaltyVouchers.filter(
+        (v) => v.userId === activeLoyaltyUser.userId && v.status === 'Available'
+      ).length,
+    [loyaltyVouchers, activeLoyaltyUser.userId]
+  );
+  const approvedRewardsCount = useMemo(
+    () => loyaltyRewards.filter((r) => r.status === 'Approved').length,
+    [loyaltyRewards]
+  );
+  const myPoints = activeLoyaltyUser.availablePoints;
+  const dailyCheckinRule = earningMethods.find((m) => m.methodKey === 'daily_checkin');
+  const referralRule = earningMethods.find((m) => m.methodKey === 'referral');
   const prefs = userMeData?.preferences ?? {
     bookingUpdates: true,
     dealUpdates: true,
@@ -148,40 +189,6 @@ export const UserProfile: React.FC<{
     showActivityStats: true,
     fontPreference: 'default' as const,
   };
-
-  if (!userSession) {
-    return (
-      <div className="px-3.5 pt-4 space-y-4">
-        <div className="rounded-2xl bg-white border border-slate-200 p-5 text-center space-y-3">
-          <div className="w-12 h-12 rounded-full bg-green-100 text-green-700 mx-auto flex items-center justify-center">
-            <UserIcon className="w-6 h-6" />
-          </div>
-          <h1 className="font-display font-bold text-base text-slate-900">
-            Sign in to TopGo User App
-          </h1>
-          <p className="text-xs text-slate-500">
-            Select a verified TopGo account to sync bookings, vouchers, points, and preferences.
-          </p>
-          <div className="space-y-2 pt-2">
-            {userAuthAccounts.map((acc) => (
-              <button
-                key={acc.id}
-                type="button"
-                onClick={() => void loginAsUser(acc.id)}
-                className="w-full p-3 rounded-xl border border-slate-200 hover:border-green-500 text-left flex items-center justify-between cursor-pointer"
-              >
-                <div>
-                  <p className="text-xs font-bold text-slate-900">{acc.name}</p>
-                  <p className="text-[11px] text-slate-500">{acc.city}</p>
-                </div>
-                <span className="text-xs font-bold text-green-700">Sign In →</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -198,32 +205,6 @@ export const UserProfile: React.FC<{
       return;
     }
     showToast('Profile saved.');
-  };
-
-  const handleCheckin = async () => {
-    setCheckinStatusMsg(null);
-    const res = await performDailyCheckin();
-    if (!res.ok) {
-      setCheckinStatusMsg(res.error ?? 'Daily check-in unavailable.');
-      return;
-    }
-    setCheckinStatusMsg(
-      `Checked in! +${res.awardedPoints} points awarded (Streak: ${res.streak} day${
-        res.streak === 1 ? '' : 's'
-      }).`
-    );
-    showToast(`Daily Check-in complete (+${res.awardedPoints} pts)!`);
-  };
-
-  const handleRedeemReward = async (rewardId: string) => {
-    setRewardStatusMsg(null);
-    const res = await redeemReward(rewardId);
-    if (!res.ok) {
-      setRewardStatusMsg(res.error ?? 'Could not redeem reward.');
-      return;
-    }
-    setRewardStatusMsg('Reward redeemed successfully!');
-    showToast('Reward redeemed!');
   };
 
   const renderBackHeader = (title: string) => (
@@ -245,151 +226,81 @@ export const UserProfile: React.FC<{
   // =========================================================================
 
   if (subView === 'checkin') {
-    const cfg = state.dailyCheckinConfig;
-    const dates = userMeData?.checkinDates ?? [];
-    const today = new Date().toISOString().slice(0, 10);
-    const checkedToday = dates.includes(today);
-    const isPendingCfg = !cfg.enabled || cfg.configurationStatus !== 'configured' || cfg.baseRewardPoints === null;
-
     return (
-      <div className="px-3.5 pt-3 space-y-3.5">
-        {renderBackHeader(t(language, 'dailyCheckin'))}
+      <UserDailyCheckinView
+        onBack={() => setSubView('overview')}
+        onOpenEarnPoints={() => setSubView('earn_points')}
+        onOpenRewards={() => setSubView('rewards')}
+      />
+    );
+  }
 
-        <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-display font-bold text-sm text-slate-900">
-                {t(language, 'dailyCheckin')}
-              </p>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {isPendingCfg
-                  ? 'Pending Platform CMS points & activation policy'
-                  : `Earn ${cfg.baseRewardPoints} pts daily`}
-              </p>
-            </div>
-            <StatusLabel status={cfg.enabled ? 'active' : 'pending'} />
-          </div>
-
-          {isPendingCfg ? (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-              Daily Check-in points are currently marked as <strong>Pending Configuration</strong> in Platform CMS. Check-in rewards will activate once administrators finalize the points schedule.
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={checkedToday}
-              onClick={() => void handleCheckin()}
-              className="w-full py-3 rounded-xl bg-green-600 hover:bg-green-700 disabled:bg-slate-200 disabled:text-slate-500 text-white text-xs font-bold cursor-pointer"
-            >
-              {checkedToday ? 'Already Checked In Today' : `Check In Now (+${cfg.baseRewardPoints} pts)`}
-            </button>
-          )}
-
-          {checkinStatusMsg && (
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800">
-              {checkinStatusMsg}
-            </div>
-          )}
-
-          <div className="space-y-1.5 pt-2 border-t border-slate-100">
-            <p className="text-xs font-semibold text-slate-600">Consecutive Streak Rules</p>
-            {cfg.consecutiveRules.map((rule) => (
-              <div
-                key={rule.day}
-                className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-slate-50"
-              >
-                <span className="font-medium text-slate-700">{rule.label}</span>
-                <span className="font-bold text-slate-900 tabular-nums">
-                  {rule.bonusPoints !== null ? `+${rule.bonusPoints} pts` : 'Pending Config'}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+  if (subView === 'earn_points') {
+    return (
+      <UserEarnPointsView
+        onBack={() => setSubView('overview')}
+        onOpenCheckin={() => setSubView('checkin')}
+        onOpenInvite={() => setSubView('invite')}
+        onOpenExploreShops={onExploreShops}
+      />
     );
   }
 
   if (subView === 'rewards') {
     return (
-      <div className="px-3.5 pt-3 space-y-3.5">
-        {renderBackHeader(t(language, 'rewardsCatalog'))}
+      <UserRewardsMarketplaceView
+        onBack={() => setSubView('overview')}
+        onSelectReward={(id) => {
+          setSelectedRewardId(id);
+          setSubView('reward_detail');
+        }}
+        onOpenMyRewards={() => setSubView('my_rewards')}
+      />
+    );
+  }
 
-        <div className="rounded-2xl bg-slate-900 text-white p-4 flex items-center justify-between">
-          <div>
-            <p className="text-xs text-slate-300">Available Points</p>
-            <p className="font-display font-extrabold text-2xl tabular-nums">{myPoints} pts</p>
-          </div>
-          <Coins className="w-7 h-7 text-amber-400" />
-        </div>
+  if (subView === 'reward_detail') {
+    return (
+      <UserRewardDetailView
+        rewardId={selectedRewardId}
+        onBack={() => setSubView('rewards')}
+        onOpenMyRewards={() => setSubView('my_rewards')}
+        onOpenEarnPoints={() => setSubView('earn_points')}
+      />
+    );
+  }
 
-        {rewardStatusMsg && (
-          <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-800">
-            {rewardStatusMsg}
-          </div>
-        )}
-
-        <div className="space-y-2.5">
-          {state.rewardsCatalog.map((rew) => {
-            const ready =
-              rew.status === 'active' &&
-              rew.configurationStatus === 'configured' &&
-              rew.pointsRequired !== null &&
-              rew.stock !== null;
-            return (
-              <div
-                key={rew.id}
-                className="rounded-2xl bg-white border border-slate-200 p-4 space-y-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="font-display font-bold text-sm text-slate-900">{rew.title}</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">{rew.description}</p>
-                  </div>
-                  <StatusLabel status={ready ? 'active' : 'pending'} />
-                </div>
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-                  <span className="font-bold text-slate-800 tabular-nums">
-                    {rew.pointsRequired !== null
-                      ? `${rew.pointsRequired} pts · Stock: ${rew.stock ?? 0}`
-                      : 'Points & Stock Pending Config'}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={!ready || (rew.stock ?? 0) <= 0}
-                    onClick={() => void handleRedeemReward(rew.id)}
-                    className="px-3.5 py-1.5 rounded-xl bg-green-600 disabled:bg-slate-200 disabled:text-slate-500 text-white font-bold cursor-pointer"
-                  >
-                    {ready ? 'Redeem' : 'Pending Config'}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+  if (subView === 'my_rewards') {
+    return (
+      <UserMyRewardsView
+        onBack={() => setSubView('overview')}
+        onOpenMarketplace={() => setSubView('rewards')}
+      />
     );
   }
 
   if (subView === 'invite') {
-    const refCfg = state.referralConfig;
-    const refCode = `TOPGO-${currentUser.id.toUpperCase()}`;
+    const refCode = `TOPGO-${activeLoyaltyUser.userId.toUpperCase()}`;
+    const enabled = pointsSettings.enabled && Boolean(referralRule?.enabled);
     return (
       <div className="px-3.5 pt-3 space-y-3.5">
         {renderBackHeader(t(language, 'inviteFriend'))}
         <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-display font-bold text-sm text-slate-900">Referral Program</h2>
-            <StatusLabel status={refCfg.enabled ? 'active' : 'pending'} />
+            <StatusLabel status={enabled ? 'active' : 'pending'} />
           </div>
-          {!refCfg.enabled || refCfg.configurationStatus !== 'configured' ? (
+          {!enabled ? (
             <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-              Referral bonus amounts are currently <strong>Pending Platform Configuration</strong>. Rule: {refCfg.qualificationRule}
+              Referral rewards are currently paused in Platform CMS.
             </div>
           ) : (
-            <p className="text-xs text-slate-700">
-              Earn <strong>{refCfg.referrerPoints} pts</strong> and your friend receives{' '}
-              <strong>{refCfg.refereePoints} pts</strong> ({refCfg.qualificationRule}).
+            <p className="text-xs text-slate-700 leading-relaxed">
+              Earn <strong>+{referralRule?.referrerReward ?? 50} pts</strong> when your friend
+              registers, your friend receives{' '}
+              <strong>+{referralRule?.newUserReward ?? 30} pts</strong>, plus{' '}
+              <strong>+{referralRule?.qualifyingActivityBonus ?? 25} pts</strong> bonus on first
+              activity ({referralRule?.qualifyingActivityRule}).
             </p>
           )}
 
@@ -416,33 +327,67 @@ export const UserProfile: React.FC<{
   }
 
   if (subView === 'membership') {
+    const sortedLevels = [...membershipLevels].sort((a, b) => a.displayOrder - b.displayOrder);
     return (
-      <div className="px-3.5 pt-3 space-y-3.5">
+      <div className="px-3.5 pt-3 pb-6 space-y-3.5">
         {renderBackHeader(t(language, 'vipMembership'))}
+
+        <div className="rounded-2xl bg-gradient-to-br from-emerald-700 to-green-800 text-white p-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[11px] text-emerald-100 uppercase font-semibold">
+                Your Current Tier
+              </p>
+              <h2 className="font-display font-extrabold text-xl">
+                {membershipStatus.currentLevel.name}
+              </h2>
+            </div>
+            <Crown className="w-7 h-7 text-amber-300" />
+          </div>
+          <div className="h-2 rounded-full bg-white/20 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-amber-300 transition-all"
+              style={{ width: `${membershipStatus.progressPct}%` }}
+            />
+          </div>
+          <p className="text-xs text-emerald-100 tabular-nums">
+            {membershipStatus.nextLevel
+              ? `${membershipStatus.pointsToNext} more pts to reach ${membershipStatus.nextLevel.name} (${membershipStatus.nextLevel.pointsThreshold.toLocaleString()} pts)`
+              : 'You have unlocked the highest TopGo Membership tier!'}
+          </p>
+        </div>
+
         <div className="space-y-2.5">
-          {state.membershipLevels.map((lvl) => {
-            const isCurrent = lvl.id === membershipTier?.id;
+          {sortedLevels.map((lvl) => {
+            const isCurrent = lvl.id === membershipStatus.currentLevel.id;
             return (
               <div
                 key={lvl.id}
                 className={`rounded-2xl border p-4 space-y-2 ${
-                  isCurrent ? 'border-green-600 bg-green-50/40' : 'border-slate-200 bg-white'
+                  isCurrent ? 'border-green-600 bg-emerald-50/40' : 'border-slate-200 bg-white'
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Crown className="w-4 h-4 text-amber-500" />
                     <h3 className="font-display font-bold text-sm text-slate-900">
-                      {getLocalizedName(lvl.name, language)}
+                      {lvl.name}
                     </h3>
                   </div>
-                  <StatusLabel status={isCurrent ? 'active' : lvl.status} />
+                  <span
+                    className={`text-[11px] font-bold ${
+                      isCurrent
+                        ? 'text-emerald-700'
+                        : lvl.status === 'Active'
+                        ? 'text-slate-500'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {isCurrent ? 'Current Tier' : lvl.status}
+                  </span>
                 </div>
-                <p className="text-xs text-slate-600">
-                  Requirement:{' '}
-                  {lvl.minPointsRequired !== null
-                    ? `${lvl.minPointsRequired} points`
-                    : lvl.upgradeRequirement}
+                <p className="text-xs text-slate-600 tabular-nums">
+                  Threshold: <strong>{lvl.pointsThreshold.toLocaleString()} points</strong>
                 </p>
                 <ul className="text-xs text-slate-700 space-y-1 list-disc pl-4">
                   {lvl.benefits.map((b) => (
@@ -458,41 +403,11 @@ export const UserProfile: React.FC<{
   }
 
   if (subView === 'points_history') {
-    const txs = userMeData?.pointsTransactions ?? [];
     return (
-      <div className="px-3.5 pt-3 space-y-3.5">
-        {renderBackHeader(t(language, 'pointsHistory'))}
-        <div className="rounded-2xl bg-slate-900 text-white p-4">
-          <p className="text-xs text-slate-300">Current Balance</p>
-          <p className="font-display font-extrabold text-2xl tabular-nums">{myPoints} pts</p>
-        </div>
-        {txs.length === 0 ? (
-          <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center text-xs text-slate-500">
-            No points transactions recorded yet.
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {txs.map((tx) => (
-              <div
-                key={tx.id}
-                className="rounded-2xl bg-white border border-slate-200 p-3 flex items-center justify-between"
-              >
-                <div>
-                  <p className="text-xs font-bold text-slate-900">{tx.reason}</p>
-                  <p className="text-[10px] text-slate-400">{tx.createdAt}</p>
-                </div>
-                <span
-                  className={`font-display font-bold text-sm tabular-nums ${
-                    tx.delta >= 0 ? 'text-emerald-600' : 'text-rose-600'
-                  }`}
-                >
-                  {tx.delta >= 0 ? `+${tx.delta}` : tx.delta}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <UserPointsHistoryView
+        onBack={() => setSubView('overview')}
+        onOpenRewards={() => setSubView('rewards')}
+      />
     );
   }
 
@@ -919,68 +834,246 @@ export const UserProfile: React.FC<{
   );
 
   return (
-    <div className="px-3.5 pt-3 space-y-4">
-      {/* User Identity Card */}
-      <div className="rounded-3xl bg-white border border-slate-200 p-4 shadow-xs space-y-3.5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-13 h-13 rounded-2xl bg-green-600 text-white font-display font-extrabold text-lg flex items-center justify-center shrink-0">
-              {currentUser.name.charAt(0)}
+    <div className="px-3.5 pt-3 pb-6 space-y-4">
+      {/* 6.1 Profile Identity & Green Points Summary Card */}
+      <div className="rounded-3xl bg-white border border-slate-200 overflow-hidden shadow-xs">
+        <div className="p-4 space-y-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-700 text-white font-display font-extrabold text-base flex items-center justify-center shrink-0">
+                {activeLoyaltyUser.avatarInitials}
+              </div>
+              <div className="min-w-0">
+                <h1 className="font-display font-extrabold text-base text-slate-900 truncate">
+                  {activeLoyaltyUser.name}
+                </h1>
+                <p className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
+                  <MapPin className="w-3 h-3 text-green-600" />
+                  <span>{activeLoyaltyUser.city}</span>
+                  <span>·</span>
+                  <span>{membershipStatus.currentLevel.name} Member</span>
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSubView('membership')}
+              className="px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <Crown className="w-3.5 h-3.5" />
+              <span>{membershipStatus.currentLevel.name}</span>
+            </button>
+          </div>
+
+          {/* Green Available Points Hero Banner */}
+          <div className="rounded-2xl bg-gradient-to-br from-emerald-700 via-green-700 to-emerald-800 text-white p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-emerald-100 font-semibold">
+                  Available {pointsSettings.pointsName}
+                </p>
+                <p className="font-display font-extrabold text-3xl tabular-nums mt-0.5">
+                  {myPoints.toLocaleString()}{' '}
+                  <span className="text-xs font-semibold text-emerald-100">pts</span>
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSubView('rewards')}
+                  className="px-3 py-2 rounded-xl bg-white text-emerald-800 text-xs font-bold hover:bg-emerald-50 cursor-pointer"
+                >
+                  Rewards
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubView('points_history')}
+                  className="px-2.5 py-2 rounded-xl bg-white/15 border border-white/25 text-white text-xs font-bold hover:bg-white/25 cursor-pointer"
+                >
+                  History
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-emerald-100 tabular-nums">
+                <span>Tier: {membershipStatus.currentLevel.name}</span>
+                <span>
+                  {membershipStatus.nextLevel
+                    ? `${membershipStatus.pointsToNext} pts to ${membershipStatus.nextLevel.name}`
+                    : 'Top Tier Unlocked'}
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-white/20 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-amber-300 transition-all"
+                  style={{ width: `${membershipStatus.progressPct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Quick Stats: Saved Places, Reviews, Bookings, Coupons */}
+          <div className="grid grid-cols-4 gap-2 pt-1 text-center tabular-nums">
+            <button
+              type="button"
+              onClick={() => setSubView('saved')}
+              className="py-1.5 rounded-xl hover:bg-slate-50 cursor-pointer"
+            >
+              <p className="font-display font-extrabold text-sm text-slate-900">
+                {savedMerchants.length}
+              </p>
+              <p className="text-[10px] text-slate-500 truncate">{t(language, 'savedPlaces')}</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubView('reviews')}
+              className="py-1.5 rounded-xl hover:bg-slate-50 cursor-pointer"
+            >
+              <p className="font-display font-extrabold text-sm text-slate-900">
+                {myReviews.length}
+              </p>
+              <p className="text-[10px] text-slate-500 truncate">{t(language, 'reviews')}</p>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenBookings}
+              className="py-1.5 rounded-xl hover:bg-slate-50 cursor-pointer"
+            >
+              <p className="font-display font-extrabold text-sm text-slate-900">
+                {myBookingsCount}
+              </p>
+              <p className="text-[10px] text-slate-500 truncate">{t(language, 'bookings')}</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubView('my_rewards')}
+              className="py-1.5 rounded-xl hover:bg-slate-50 cursor-pointer"
+            >
+              <p className="font-display font-extrabold text-sm text-emerald-700">
+                {myVouchersCount + loyaltyAvailableVouchersCount}
+              </p>
+              <p className="text-[10px] text-slate-500 truncate">Coupons</p>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Prominent Daily Check-in Card */}
+      <div className="rounded-2xl bg-white border border-emerald-200 p-4 space-y-3 shadow-xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <CalendarCheck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="font-display font-extrabold text-base text-slate-900 truncate">
-                {currentUser.name}
-              </h1>
-              <p className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
-                <MapPin className="w-3 h-3 text-green-600" />
-                <span>{currentUser.city}</span>
-                <span>·</span>
-                <span>Joined {currentUser.joinedAt}</span>
+              <div className="flex items-center gap-1.5">
+                <h2 className="font-display font-bold text-sm text-slate-900">
+                  {t(language, 'dailyCheckin')}
+                </h2>
+                <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-amber-600 tabular-nums">
+                  <Flame className="w-3.5 h-3.5" />
+                  {activeLoyaltyUser.consecutiveDays}d
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 tabular-nums">
+                {activeLoyaltyUser.checkedInToday
+                  ? 'Checked in today · Come back tomorrow'
+                  : `Today's reward: +${dailyCheckinRule?.pointsAmount ?? 5} pts`}
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => setSubView('membership')}
-            className="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            onClick={() => setSubView('checkin')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 cursor-pointer transition-colors ${
+              activeLoyaltyUser.checkedInToday
+                ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                : 'bg-green-600 hover:bg-green-700 text-white'
+            }`}
           >
-            <Crown className="w-3.5 h-3.5" />
-            <span>
-              {membershipTier ? getLocalizedName(membershipTier.name, language) : 'Member'}
-            </span>
+            {activeLoyaltyUser.checkedInToday ? 'View Streak' : 'Check In'}
           </button>
         </div>
 
-        {/* Quick Stats */}
-        <div className="grid grid-cols-5 gap-1 pt-2 border-t border-slate-100 text-center tabular-nums">
-          <button type="button" onClick={() => setSubView('saved')} className="cursor-pointer">
-            <p className="font-display font-extrabold text-sm text-slate-900">
-              {savedMerchants.length}
-            </p>
-            <p className="text-[10px] text-slate-500 truncate">{t(language, 'saved')}</p>
-          </button>
-          <button type="button" onClick={() => setSubView('reviews')} className="cursor-pointer">
-            <p className="font-display font-extrabold text-sm text-slate-900">
-              {myReviews.length}
-            </p>
-            <p className="text-[10px] text-slate-500 truncate">{t(language, 'reviews')}</p>
-          </button>
-          <button type="button" onClick={onOpenBookings} className="cursor-pointer">
-            <p className="font-display font-extrabold text-sm text-slate-900">{myBookingsCount}</p>
-            <p className="text-[10px] text-slate-500 truncate">{t(language, 'bookings')}</p>
-          </button>
-          <button type="button" onClick={onOpenWallet} className="cursor-pointer">
-            <p className="font-display font-extrabold text-sm text-slate-900">{myVouchersCount}</p>
-            <p className="text-[10px] text-slate-500 truncate">Vouchers</p>
-          </button>
-          <button type="button" onClick={() => setSubView('points_history')} className="cursor-pointer">
-            <p className="font-display font-extrabold text-sm text-green-700">{myPoints}</p>
-            <p className="text-[10px] text-slate-500 truncate">Points</p>
-          </button>
+        <div className="grid grid-cols-7 gap-1 pt-1">
+          {activeLoyaltyUser.weeklyCheckins.map((d) => (
+            <div
+              key={d.dayLabel}
+              className={`py-1.5 rounded-lg text-center border ${
+                d.completed
+                  ? 'bg-emerald-50 border-emerald-400 text-emerald-700'
+                  : d.isToday
+                  ? 'bg-green-50 border-green-500 text-green-800'
+                  : 'bg-slate-50 border-slate-200 text-slate-400'
+              }`}
+            >
+              <p className="text-[9px] font-bold uppercase">{d.dayLabel}</p>
+              <div className="mt-0.5 flex justify-center">
+                {d.completed ? (
+                  <Check className="w-3 h-3 text-emerald-600" />
+                ) : (
+                  <span className="w-1.5 h-1.5 rounded-full bg-current inline-block my-0.5" />
+                )}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 
-      {/* Group 1: My Activities */}
+      {/* Group 1: Loyalty & Rewards */}
+      <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden divide-y divide-slate-100">
+        <p className="px-4 py-2 text-[11px] font-bold uppercase tracking-wide text-emerald-700 bg-emerald-50/70">
+          Loyalty & Rewards
+        </p>
+        {menuRow(
+          <CalendarCheck className="w-4 h-4" />,
+          t(language, 'dailyCheckin'),
+          activeLoyaltyUser.checkedInToday
+            ? 'Checked In'
+            : `+${dailyCheckinRule?.pointsAmount ?? 5} pts / day`,
+          () => setSubView('checkin')
+        )}
+        {menuRow(
+          <TrendingUp className="w-4 h-4" />,
+          'Earn Points',
+          `${earningMethods.filter((m) => m.enabled).length} ways`,
+          () => setSubView('earn_points')
+        )}
+        {menuRow(
+          <Gift className="w-4 h-4" />,
+          'Rewards Marketplace',
+          `${approvedRewardsCount} rewards`,
+          () => setSubView('rewards')
+        )}
+        {menuRow(
+          <Sparkles className="w-4 h-4" />,
+          'My Rewards (Vouchers)',
+          `${loyaltyAvailableVouchersCount} available`,
+          () => setSubView('my_rewards')
+        )}
+        {menuRow(
+          <Coins className="w-4 h-4" />,
+          t(language, 'pointsHistory'),
+          `${myPoints.toLocaleString()} pts`,
+          () => setSubView('points_history')
+        )}
+        {menuRow(
+          <Crown className="w-4 h-4" />,
+          t(language, 'vipMembership'),
+          membershipStatus.currentLevel.name,
+          () => setSubView('membership')
+        )}
+        {menuRow(
+          <Award className="w-4 h-4" />,
+          t(language, 'inviteFriend'),
+          referralRule?.enabled ? `+${referralRule.referrerReward ?? 50} pts` : 'Paused',
+          () => setSubView('invite')
+        )}
+        {menuRow(<Ticket className="w-4 h-4" />, t(language, 'myDeals'), String(myVouchersCount), onOpenWallet)}
+      </div>
+
+      {/* Group 2: My Activities */}
       <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden divide-y divide-slate-100">
         <p className="px-4 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-400 bg-slate-50">
           {t(language, 'myActivities')}
@@ -990,34 +1083,6 @@ export const UserProfile: React.FC<{
         {menuRow(<Bookmark className="w-4 h-4" />, t(language, 'savedPlaces'), String(savedMerchants.length), () => setSubView('saved'))}
         {menuRow(<History className="w-4 h-4" />, t(language, 'recentlyViewed'), String(recentlyViewedMerchants.length), () => setSubView('recently_viewed'))}
         {menuRow(<UserCheck className="w-4 h-4" />, t(language, 'myPosts'), String(userMeData?.myCommunityPosts.length ?? 0), onOpenCommunity)}
-      </div>
-
-      {/* Group 2: Wallet & Rewards */}
-      <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden divide-y divide-slate-100">
-        <p className="px-4 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-400 bg-slate-50">
-          {t(language, 'walletRewards')}
-        </p>
-        {menuRow(<Ticket className="w-4 h-4" />, t(language, 'myDeals'), String(myVouchersCount), onOpenWallet)}
-        {menuRow(
-          <CalendarCheck className="w-4 h-4" />,
-          t(language, 'dailyCheckin'),
-          state.dailyCheckinConfig.enabled ? 'Active' : 'Pending Config',
-          () => setSubView('checkin')
-        )}
-        {menuRow(<Gift className="w-4 h-4" />, t(language, 'rewardsCatalog'), `${myPoints} pts`, () => setSubView('rewards'))}
-        {menuRow(
-          <Award className="w-4 h-4" />,
-          t(language, 'inviteFriend'),
-          state.referralConfig.enabled ? 'Active' : 'Pending Config',
-          () => setSubView('invite')
-        )}
-        {menuRow(
-          <Crown className="w-4 h-4" />,
-          t(language, 'vipMembership'),
-          membershipTier ? getLocalizedName(membershipTier.name, language) : null,
-          () => setSubView('membership')
-        )}
-        {menuRow(<Coins className="w-4 h-4" />, t(language, 'pointsHistory'), `${myPoints} pts`, () => setSubView('points_history'))}
       </div>
 
       {/* Group 3: Notifications & Settings */}
