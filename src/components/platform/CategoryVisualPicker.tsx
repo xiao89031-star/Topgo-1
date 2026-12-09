@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Trash2, Upload } from 'lucide-react';
-import { CategoryIcon } from '../shared/TopGoBrand';
+import { CategoryIcon, resolveAssetUrl } from '../shared/TopGoBrand';
 
 interface CategoryVisualPickerProps {
   label: string;
@@ -131,7 +131,7 @@ export const CategoryVisualPicker: React.FC<CategoryVisualPickerProps> = ({
           <div className="w-14 h-14 rounded-xl border border-slate-200 bg-white flex items-center justify-center overflow-hidden shrink-0">
             {hasImage ? (
               <img
-                src={imageUrl}
+                src={resolveAssetUrl(imageUrl)}
                 alt="Uploaded icon or image preview"
                 className={
                   isSvgOrIcon

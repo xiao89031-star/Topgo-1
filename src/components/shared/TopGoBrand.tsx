@@ -18,6 +18,14 @@ import {
   Wine,
 } from 'lucide-react';
 
+export function resolveAssetUrl(url?: string): string | undefined {
+  if (!url) return url;
+  if (url.startsWith('/src/assets/') || url.startsWith('/assets/')) {
+    return `.${url}`;
+  }
+  return url;
+}
+
 export const TopGoLogo: React.FC<{
   variant: 'green' | 'orange';
   subtitle?: string;
@@ -26,8 +34,9 @@ export const TopGoLogo: React.FC<{
 }> = ({ variant, subtitle, compact = false, logoSrc }) => {
   const bg = variant === 'green' ? '#16A34A' : '#F97316';
   const accentText = variant === 'green' ? 'text-green-600' : 'text-orange-600';
-  const resolvedLogoSrc =
-    logoSrc ?? (variant === 'orange' ? '/assets/aistudio/image_dba311c1.png' : undefined);
+  const resolvedLogoSrc = resolveAssetUrl(
+    logoSrc ?? (variant === 'orange' ? '/assets/aistudio/image_dba311c1.png' : undefined)
+  );
   const iconSizeClass = compact ? 'w-7 h-7' : 'w-8 h-8';
 
   return (
@@ -132,14 +141,16 @@ export const CategoryVisual: React.FC<{
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
-  if (imageUrl && !imgFailed) {
+  const resolvedImageUrl = resolveAssetUrl(imageUrl);
+
+  if (resolvedImageUrl && !imgFailed) {
     const isIconAsset =
-      imageUrl.startsWith('data:image/svg+xml') ||
-      imageUrl.startsWith('data:image/x-icon') ||
-      /\.(svg|ico)(\?.*)?$/i.test(imageUrl);
+      resolvedImageUrl.startsWith('data:image/svg+xml') ||
+      resolvedImageUrl.startsWith('data:image/x-icon') ||
+      /\.(svg|ico)(\?.*)?$/i.test(resolvedImageUrl);
     return (
       <img
-        src={imageUrl}
+        src={resolvedImageUrl}
         alt={alt}
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
@@ -162,8 +173,9 @@ export const SafeImage: React.FC<{
   fallbackTitle?: string;
 }> = ({ src, alt, className = 'w-full h-full object-cover', fallbackTitle }) => {
   const [failed, setFailed] = useState(false);
+  const resolvedSrc = resolveAssetUrl(src);
 
-  if (!src || failed) {
+  if (!resolvedSrc || failed) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-slate-100 text-slate-500 p-4 text-center ${className}`}
@@ -178,7 +190,7 @@ export const SafeImage: React.FC<{
 
   return (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
