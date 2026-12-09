@@ -6,9 +6,9 @@ import {
   Globe,
   Home,
   MapPin,
-  MessageSquareHeart,
   Tag,
   User as UserIcon,
+  Users,
   X,
 } from 'lucide-react';
 import { useTopGo } from '../../context/TopGoContext';
@@ -161,7 +161,7 @@ export const UserShell: React.FC = () => {
   }[] = [
     { id: 'home', label: t(language, 'home'), icon: <Home className="w-5 h-5" /> },
     { id: 'nearby', label: t(language, 'nearby'), icon: <Compass className="w-5 h-5" /> },
-    { id: 'community', label: t(language, 'community'), icon: <MessageSquareHeart className="w-5 h-5" /> },
+    { id: 'community', label: t(language, 'community'), icon: <Users className="w-5 h-5" /> },
     { id: 'deals', label: t(language, 'bestDeal'), icon: <Tag className="w-5 h-5" /> },
     { id: 'profile', label: t(language, 'profile'), icon: <UserIcon className="w-5 h-5" /> },
   ];
@@ -373,7 +373,17 @@ export const UserShell: React.FC = () => {
                   active ? 'text-green-600' : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
-                <span className={active ? 'scale-105 transition-transform' : ''}>{item.icon}</span>
+                <span
+                  className={`flex items-center justify-center transition-transform ${
+                    active && item.id === 'community'
+                      ? 'w-9 h-9 rounded-full bg-green-100 text-green-700 -mt-1'
+                      : active
+                      ? 'scale-105'
+                      : ''
+                  }`}
+                >
+                  {item.icon}
+                </span>
                 <span className="truncate max-w-[72px]">{item.label}</span>
               </button>
             );

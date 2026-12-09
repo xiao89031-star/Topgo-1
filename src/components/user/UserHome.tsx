@@ -50,7 +50,7 @@ const REQUIRED_HOME_SECTIONS: {
   { id: 'most_popular', defaultOrder: 7, title: { en: 'Most Popular This Week', zh: '本周最受欢迎', km: 'ពេញនិយមបំផុតប្រចាំសប្តាហ៍' } },
   { id: 'group_deals', defaultOrder: 8, title: { en: 'Best Deals Near You', zh: '附近超值团购', km: 'ការបញ្ចុះតម្លៃល្អបំផុតជិតអ្នក' } },
   { id: 'open_near_you', defaultOrder: 9, title: { en: 'Open Near You', zh: '附近营业中', km: 'កំពុងបើកជិតអ្នក' } },
-  { id: 'community_preview', defaultOrder: 10, title: { en: 'Community Highlights', zh: '社区精选动态', km: 'ការបង្ហោះសហគមន៍' } },
+  { id: 'community_preview', defaultOrder: 10, title: { en: 'Feed Highlights', zh: 'Feed 精选', km: 'Feed ពិសេស' } },
   { id: 'recommended', defaultOrder: 11, title: { en: 'Recommended For You', zh: '猜你喜欢', km: 'ណែនាំសម្រាប់អ្នក' } },
 ];
 

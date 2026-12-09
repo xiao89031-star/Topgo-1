@@ -98,9 +98,13 @@ const SIDEBAR_GROUPS: NavGroup[] = [
   },
   {
     id: 'content_moderation',
-    label: 'Content Moderation',
+    label: 'Feed Content Moderation',
     icon: <ShieldAlert className="w-4 h-4" />,
-    children: [{ id: 'moderation_reports', label: 'Report Management' }],
+    children: [
+      { id: 'moderation_dashboard', label: 'Moderation Dashboard' },
+      { id: 'moderation_reports', label: 'Report Management' },
+      { id: 'moderation_settings', label: 'Report Settings' },
+    ],
   },
   { id: 'bookings', label: 'Booking Management', icon: <CalendarCheck className="w-4 h-4" /> },
   {
@@ -373,7 +377,14 @@ export const PlatformShell: React.FC = () => {
             <PlatformContentReviews subSection={activeSection} />
           )}
 
-          {activeSection === 'moderation_reports' && <PlatformReportManagement />}
+          {(activeSection === 'moderation_dashboard' ||
+            activeSection === 'moderation_reports' ||
+            activeSection === 'moderation_settings') && (
+            <PlatformReportManagement
+              subSection={activeSection}
+              onNavigate={navigateTo}
+            />
+          )}
 
           {(activeSection === 'merchants' ||
             activeSection === 'users' ||

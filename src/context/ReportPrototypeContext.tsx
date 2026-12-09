@@ -11,12 +11,22 @@ export type ReportReasonStatus = 'Enabled' | 'Disabled';
 export interface ReportReasonConfig {
   id: string;
   name: string;
+  nameEn: string;
+  nameKm: string;
+  nameZh: string;
   status: ReportReasonStatus;
   displayOrder: number;
   updatedBy: string;
   updatedDate: string;
   isDefault?: boolean;
 }
+
+export const FIXED_OTHER_REPORT_REASON = {
+  value: 'Something else',
+  nameEn: 'Something else',
+  nameKm: 'មូលហេតុផ្សេងទៀត',
+  nameZh: '其他原因',
+} as const;
 
 export type ReportStatus = 'Pending' | 'Under Review' | 'Resolved' | 'Dismissed';
 
@@ -86,6 +96,9 @@ export const INITIAL_REPORT_REASONS: ReportReasonConfig[] = [
   {
     id: 'rr_spam',
     name: 'Spam or ads',
+    nameEn: 'Spam or ads',
+    nameKm: 'សារឥតបានការ ឬការផ្សាយពាណិជ្ជកម្ម',
+    nameZh: '垃圾信息或广告',
     status: 'Enabled',
     displayOrder: 1,
     updatedBy: 'Ram (Super Admin)',
@@ -95,6 +108,9 @@ export const INITIAL_REPORT_REASONS: ReportReasonConfig[] = [
   {
     id: 'rr_misleading',
     name: 'False or misleading',
+    nameEn: 'False or misleading',
+    nameKm: 'ព័ត៌មានមិនពិត ឬបំភាន់',
+    nameZh: '虚假或误导性内容',
     status: 'Enabled',
     displayOrder: 2,
     updatedBy: 'Ram (Super Admin)',
@@ -104,6 +120,9 @@ export const INITIAL_REPORT_REASONS: ReportReasonConfig[] = [
   {
     id: 'rr_inappropriate',
     name: 'Inappropriate content',
+    nameEn: 'Inappropriate content',
+    nameKm: 'ខ្លឹមសារមិនសមរម្យ',
+    nameZh: '不当内容',
     status: 'Enabled',
     displayOrder: 3,
     updatedBy: 'Ram (Super Admin)',
@@ -113,6 +132,9 @@ export const INITIAL_REPORT_REASONS: ReportReasonConfig[] = [
   {
     id: 'rr_harassment',
     name: 'Harassment or bullying',
+    nameEn: 'Harassment or bullying',
+    nameKm: 'ការបៀតបៀន ឬការគំរាមកំហែង',
+    nameZh: '骚扰或霸凌',
     status: 'Enabled',
     displayOrder: 4,
     updatedBy: 'Ram (Super Admin)',
@@ -484,6 +506,13 @@ function normalizeDisplayOrders(list: ReportReasonConfig[]): ReportReasonConfig[
     .map((item, idx) => ({ ...item, displayOrder: idx + 1 }));
 }
 
+export function derivePostReportStatus(postReports: MockContentReport[]): ReportStatus {
+  if (postReports.some((r) => r.status === 'Under Review')) return 'Under Review';
+  if (postReports.some((r) => r.status === 'Pending')) return 'Pending';
+  if (postReports.some((r) => r.status === 'Resolved')) return 'Resolved';
+  return 'Dismissed';
+}
+
 // ============================================================================
 // Context Definition
 // ============================================================================
@@ -498,14 +527,18 @@ interface ReportPrototypeContextValue {
 
   // Admin Reason Management Actions (Mock State Only)
   createReportReason: (params: {
-    name: string;
+    nameEn: string;
+    nameKm: string;
+    nameZh: string;
     status: ReportReasonStatus;
     displayOrder?: number;
     adminName?: string;
   }) => { ok: boolean; error?: string };
   updateReportReason: (params: {
     id: string;
-    name: string;
+    nameEn: string;
+    nameKm: string;
+    nameZh: string;
     status: ReportReasonStatus;
     displayOrder: number;
     adminName?: string;
@@ -519,11 +552,13 @@ interface ReportPrototypeContextValue {
     nextStatus: ReportStatus,
     adminName?: string
   ) => void;
+  markPostReportsUnderReview: (postId: string, adminName?: string) => void;
   executeModerationAction: (params: {
     reportId: string;
     type: ModerationActionType;
     remarks: string;
     adminName?: string;
+    applyToAllOpenForPost?: boolean;
   }) => { ok: boolean; error?: string };
 
   // User App / Simulated Report Submission (Mock State Only)
@@ -577,16 +612,26 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
   // --------------------------------------------------------------------------
 
   const createReportReason: ReportPrototypeContextValue['createReportReason'] = useCallback(
-    ({ name, status, displayOrder, adminName }) => {
-      const trimmed = name.trim();
-      if (trimmed.length < 2) {
-        return { ok: false, error: 'Report reason name must be at least 2 characters.' };
+    ({ nameEn, nameKm, nameZh, status, displayOrder, adminName }) => {
+      const trimmedEn = nameEn.trim();
+      const trimmedKm = nameKm.trim();
+      const trimmedZh = nameZh.trim();
+      if (trimmedEn.length < 2) {
+        return { ok: false, error: 'English reason name must be at least 2 characters.' };
+      }
+      if (trimmedEn.toLowerCase() === FIXED_OTHER_REPORT_REASON.value.toLowerCase()) {
+        return {
+          ok: false,
+          error: '"Something else" is a fixed User App option and does not need to be added here.',
+        };
       }
       const duplicate = reportReasons.some(
-        (r) => r.name.toLowerCase() === trimmed.toLowerCase()
+        (r) =>
+          r.nameEn.toLowerCase() === trimmedEn.toLowerCase() ||
+          r.name.toLowerCase() === trimmedEn.toLowerCase()
       );
       if (duplicate) {
-        return { ok: false, error: `"${trimmed}" already exists.` };
+        return { ok: false, error: `"${trimmedEn}" already exists.` };
       }
       const targetOrder =
         displayOrder && Number.isFinite(displayOrder) && displayOrder > 0
@@ -594,7 +639,10 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
           : reportReasons.length + 1;
       const newReason: ReportReasonConfig = {
         id: `rr_${Date.now().toString(36)}`,
-        name: trimmed,
+        name: trimmedEn,
+        nameEn: trimmedEn,
+        nameKm: trimmedKm || trimmedEn,
+        nameZh: trimmedZh || trimmedEn,
         status,
         displayOrder: targetOrder - 0.5,
         updatedBy: adminName || defaultAdminName,
@@ -602,23 +650,34 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
         isDefault: false,
       };
       setReportReasons((prev) => normalizeDisplayOrders([...prev, newReason]));
-      showToast(`Created report reason "${trimmed}".`);
+      showToast(`Created report reason "${trimmedEn}".`);
       return { ok: true };
     },
     [reportReasons, defaultAdminName, showToast]
   );
 
   const updateReportReason: ReportPrototypeContextValue['updateReportReason'] = useCallback(
-    ({ id, name, status, displayOrder, adminName }) => {
-      const trimmed = name.trim();
-      if (trimmed.length < 2) {
-        return { ok: false, error: 'Report reason name must be at least 2 characters.' };
+    ({ id, nameEn, nameKm, nameZh, status, displayOrder, adminName }) => {
+      const trimmedEn = nameEn.trim();
+      const trimmedKm = nameKm.trim();
+      const trimmedZh = nameZh.trim();
+      if (trimmedEn.length < 2) {
+        return { ok: false, error: 'English reason name must be at least 2 characters.' };
+      }
+      if (trimmedEn.toLowerCase() === FIXED_OTHER_REPORT_REASON.value.toLowerCase()) {
+        return {
+          ok: false,
+          error: '"Something else" is reserved as a fixed User App option.',
+        };
       }
       const duplicate = reportReasons.some(
-        (r) => r.id !== id && r.name.toLowerCase() === trimmed.toLowerCase()
+        (r) =>
+          r.id !== id &&
+          (r.nameEn.toLowerCase() === trimmedEn.toLowerCase() ||
+            r.name.toLowerCase() === trimmedEn.toLowerCase())
       );
       if (duplicate) {
-        return { ok: false, error: `Another reason is already named "${trimmed}".` };
+        return { ok: false, error: `Another reason is already named "${trimmedEn}".` };
       }
       const targetOrder = Math.max(1, Math.floor(displayOrder || 1));
       setReportReasons((prev) => {
@@ -629,7 +688,10 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
           r.id === id
             ? {
                 ...r,
-                name: trimmed,
+                name: trimmedEn,
+                nameEn: trimmedEn,
+                nameKm: trimmedKm || trimmedEn,
+                nameZh: trimmedZh || trimmedEn,
                 status,
                 displayOrder: movingUp ? targetOrder - 0.5 : targetOrder + 0.5,
                 updatedBy: adminName || defaultAdminName,
@@ -639,8 +701,8 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
         );
         return normalizeDisplayOrders(updated);
       });
-      // NOTE: Existing historical reports retain their original submitted reason string unchanged.
-      showToast(`Updated report reason "${trimmed}" (historical reports preserved).`);
+      // Existing historical reports retain their original submitted reason string unchanged.
+      showToast(`Updated report reason "${trimmedEn}" (historical reports preserved).`);
       return { ok: true };
     },
     [reportReasons, defaultAdminName, showToast]
@@ -657,7 +719,7 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
             const nextStatus: ReportReasonStatus =
               r.status === 'Enabled' ? 'Disabled' : 'Enabled';
             nextLabel = nextStatus;
-            targetName = r.name;
+            targetName = r.nameEn;
             return {
               ...r,
               status: nextStatus,
@@ -759,16 +821,48 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
     [reports, defaultAdminName, appendHistory, showToast]
   );
 
+  const markPostReportsUnderReview: ReportPrototypeContextValue['markPostReportsUnderReview'] =
+    useCallback(
+      (postId, adminName) => {
+        const pendingForPost = reports.filter(
+          (r) => r.postId === postId && r.status === 'Pending'
+        );
+        if (pendingForPost.length === 0) return;
+        setReports((prev) =>
+          prev.map((r) =>
+            r.postId === postId && r.status === 'Pending'
+              ? { ...r, status: 'Under Review' }
+              : r
+          )
+        );
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === postId && p.status === 'Published'
+              ? { ...p, status: 'Under Review' }
+              : p
+          )
+        );
+        appendHistory({
+          reportId: pendingForPost[0].id,
+          postId,
+          adminName: adminName || defaultAdminName,
+          actionTaken: `Marked ${pendingForPost.length} Report(s) Under Review`,
+          remarks: `Admin opened investigation for ${postId}.`,
+          previousStatus: 'Pending',
+          newStatus: 'Under Review',
+        });
+        showToast(`${postId} moved to Under Review.`);
+      },
+      [reports, defaultAdminName, appendHistory, showToast]
+    );
+
   const executeModerationAction: ReportPrototypeContextValue['executeModerationAction'] =
     useCallback(
-      ({ reportId, type, remarks, adminName }) => {
+      ({ reportId, type, remarks, adminName, applyToAllOpenForPost = true }) => {
         const report = reports.find((r) => r.id === reportId);
         if (!report) return { ok: false, error: 'Report not found.' };
         const trimmed = remarks.trim();
-        if (
-          (type === 'remove_post' || type === 'warn_user' || type === 'suspend_user') &&
-          trimmed.length < 3
-        ) {
+        if (trimmed.length < 3) {
           return {
             ok: false,
             error: 'Please enter a clear reason or remarks (at least 3 characters).',
@@ -780,14 +874,28 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
         const actor = adminName || defaultAdminName;
 
         if (type === 'dismiss') {
-          setReports((prev) =>
-            prev.map((r) => (r.id === report.id ? { ...r, status: 'Dismissed' } : r))
+          const targetIds = new Set(
+            applyToAllOpenForPost
+              ? reports
+                  .filter(
+                    (r) =>
+                      r.postId === report.postId &&
+                      (r.status === 'Pending' || r.status === 'Under Review')
+                  )
+                  .map((r) => r.id)
+                  .concat(report.id)
+              : [report.id]
           );
+
+          setReports((prev) =>
+            prev.map((r) => (targetIds.has(r.id) ? { ...r, status: 'Dismissed' } : r))
+          );
+
           if (post && post.status === 'Under Review') {
             const stillOpenForPost = reports.some(
               (r) =>
                 r.postId === post.id &&
-                r.id !== report.id &&
+                !targetIds.has(r.id) &&
                 (r.status === 'Pending' || r.status === 'Under Review')
             );
             if (!stillOpenForPost) {
@@ -796,16 +904,24 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
               );
             }
           }
+
           appendHistory({
             reportId: report.id,
             postId: report.postId,
             adminName: actor,
-            actionTaken: 'Dismissed Report',
-            remarks: trimmed || 'No policy violation found; report dismissed.',
+            actionTaken:
+              targetIds.size > 1
+                ? `Dismissed Reports (${targetIds.size})`
+                : 'Dismissed Report',
+            remarks: trimmed,
             previousStatus: prevStatus,
             newStatus: 'Dismissed',
           });
-          showToast(`Report ${report.id} dismissed and preserved in history.`);
+          showToast(
+            targetIds.size > 1
+              ? `Dismissed ${targetIds.size} reports for ${report.postId} and preserved in history.`
+              : `Report ${report.id} dismissed and preserved in history.`
+          );
         }
 
         if (type === 'remove_post') {
@@ -849,7 +965,12 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
             )
           );
           setReports((prev) =>
-            prev.map((r) => (r.id === report.id ? { ...r, status: 'Resolved' } : r))
+            prev.map((r) =>
+              r.postId === report.postId &&
+              (r.status === 'Pending' || r.status === 'Under Review')
+                ? { ...r, status: 'Resolved' }
+                : r
+            )
           );
           appendHistory({
             reportId: report.id,
@@ -876,7 +997,12 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
             )
           );
           setReports((prev) =>
-            prev.map((r) => (r.id === report.id ? { ...r, status: 'Resolved' } : r))
+            prev.map((r) =>
+              r.postId === report.postId &&
+              (r.status === 'Pending' || r.status === 'Under Review')
+                ? { ...r, status: 'Resolved' }
+                : r
+            )
           );
           appendHistory({
             reportId: report.id,
@@ -919,8 +1045,11 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
         if (!cleanReason) {
           return { ok: false, error: 'Please select a report reason.' };
         }
-        const isEnabledReason = enabledReportReasons.some((r) => r.name === cleanReason);
-        if (!isEnabledReason) {
+        const isFixedOther = cleanReason === FIXED_OTHER_REPORT_REASON.value;
+        const isEnabledReason = enabledReportReasons.some(
+          (r) => r.name === cleanReason || r.nameEn === cleanReason
+        );
+        if (!isEnabledReason && !isFixedOther) {
           return {
             ok: false,
             error: 'Selected report reason is disabled or unavailable.',
@@ -937,7 +1066,6 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
           };
         }
 
-        // If reported from User App community feed on a post not yet in mock posts list, register a mock mirror post cleanly
         if (!posts.some((p) => p.id === postId)) {
           const ownerId = postOwnerId || `mu_${postId}`;
           if (!mockUsers.some((u) => u.id === ownerId)) {
@@ -984,9 +1112,7 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
         };
 
         setReports((prev) => [newReport, ...prev]);
-        showToast(
-          `Report ${newReport.id} submitted for Platform Admin review.`
-        );
+        showToast(`Report ${newReport.id} submitted for Platform Admin review.`);
         return { ok: true, report: newReport };
       },
       [enabledReportReasons, reports, posts, mockUsers, showToast]
@@ -1005,6 +1131,7 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
       toggleReportReasonStatus,
       reorderReportReason,
       updateReportStatus,
+      markPostReportsUnderReview,
       executeModerationAction,
       submitPrototypeReport,
     }),
@@ -1020,6 +1147,7 @@ export const ReportPrototypeProvider: React.FC<{ children: React.ReactNode }> = 
       toggleReportReasonStatus,
       reorderReportReason,
       updateReportStatus,
+      markPostReportsUnderReview,
       executeModerationAction,
       submitPrototypeReport,
     ]
