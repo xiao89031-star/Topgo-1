@@ -49,10 +49,90 @@ interface AnalyticsPayload {
 }
 
 export const PlatformAnalytics: React.FC = () => {
-  const { hasAdminPermission, showToast } = useTopGo();
+  const { state, hasAdminPermission, showToast } = useTopGo();
   const [data, setData] = useState<AnalyticsPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const buildLocalAnalytics = useCallback((): AnalyticsPayload => {
+    const merchantMap = new Map(state.merchants.map((m) => [m.id, m.name]));
+    const catMap = new Map(state.productCategories.map((c) => [c.id, c.name.en]));
+    const gmv = state.transactions.reduce((s, t) => s + t.amount, 0);
+    const platformRevenue = state.transactions.reduce((s, t) => s + t.commission, 0);
+    const redeemed = state.vouchers.filter((v) => v.status === 'redeemed').length;
+    const totalClaims = state.vouchers.length;
+
+    return {
+      users: {
+        total: state.users.length,
+        active: state.users.filter((u) => u.status === 'active').length,
+        suspended: state.users.filter((u) => u.status === 'suspended').length,
+      },
+      merchants: {
+        total: state.merchants.length,
+        active: state.merchants.filter((m) => m.status === 'active').length,
+        pending: state.merchants.filter((m) => m.status === 'pending').length,
+        suspended: state.merchants.filter((m) => m.status === 'suspended').length,
+        rejected: state.merchants.filter((m) => m.status === 'rejected').length,
+      },
+      shopPerformance: state.merchants.map((m) => ({
+        id: m.id,
+        name: m.name,
+        city: m.city,
+        status: m.status,
+        rating: m.rating,
+        reviewCount: m.reviewCount,
+        views: m.views,
+        favorites: m.favorites,
+        bookings: state.bookings.filter((b) => b.merchantId === m.id).length,
+        dealsSold: state.groupDeals
+          .filter((d) => d.merchantId === m.id)
+          .reduce((sum, d) => sum + d.soldCount, 0),
+      })),
+      productPerformance: state.products.map((p) => ({
+        id: p.id,
+        name: p.name,
+        merchantName: merchantMap.get(p.merchantId) ?? p.merchantId,
+        categoryName: catMap.get(p.productCategoryId) ?? p.productCategoryId,
+        price: p.price,
+        status: p.status,
+      })),
+      deals: {
+        total: state.groupDeals.length,
+        published: state.groupDeals.filter((d) => d.status === 'active').length,
+        pendingApproval: state.groupDeals.filter((d) => d.workflowStatus === 'pending_approval').length,
+        totalSold: state.groupDeals.reduce((s, d) => s + d.soldCount, 0),
+      },
+      vouchers: {
+        totalClaims,
+        redeemed,
+        active: state.vouchers.filter((v) => v.status === 'active').length,
+        redemptionRatePercent: totalClaims > 0 ? Math.round((redeemed / totalClaims) * 100) : 0,
+      },
+      communityEngagement: {
+        totalPosts: state.communityPosts.length,
+        merchantPosts: state.communityPosts.filter((p) => p.authorType === 'merchant').length,
+        userPosts: state.communityPosts.filter((p) => p.authorType === 'user').length,
+        publishedPosts: state.communityPosts.filter((p) => p.status === 'published').length,
+        pendingPosts: state.communityPosts.filter((p) => p.status === 'pending_review').length,
+        totalLikes: state.communityPosts.reduce((s, p) => s + p.likesCount, 0),
+        totalComments: state.communityPosts.reduce((s, p) => s + p.commentsCount, 0),
+        openReports: state.communityReports.filter((r) => r.status === 'pending').length,
+      },
+      bookings: {
+        total: state.bookings.length,
+        confirmed: state.bookings.filter((b) => b.status === 'confirmed').length,
+        completed: state.bookings.filter((b) => b.status === 'completed').length,
+        cancelled: state.bookings.filter((b) => b.status === 'cancelled').length,
+        pending: state.bookings.filter((b) => b.status === 'pending').length,
+      },
+      revenue: {
+        gmv,
+        platformRevenue,
+        transactionCount: state.transactions.length,
+      },
+    };
+  }, [state]);
 
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
@@ -61,10 +141,10 @@ export const PlatformAnalytics: React.FC = () => {
     if (res.ok && res.data) {
       setData(res.data);
     } else {
-      setError(res.error || 'Failed to load analytics report.');
+      setData(buildLocalAnalytics());
     }
     setLoading(false);
-  }, []);
+  }, [buildLocalAnalytics]);
 
   useEffect(() => {
     if (hasAdminPermission('analytics.read')) {

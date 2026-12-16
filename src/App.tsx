@@ -10,9 +10,15 @@ import { PlatformShell } from './components/platform/PlatformShell';
 import { EcosystemSwitcher } from './components/shared/EcosystemSwitcher';
 import { UserShell } from './components/user/UserShell';
 import { CategoryPrototypeProvider } from './context/CategoryPrototypeContext';
+import { HomepageBuilderPrototypeProvider } from './context/HomepageBuilderPrototypeContext';
 import { LoyaltyPrototypeProvider } from './context/LoyaltyPrototypeContext';
 import { ReportPrototypeProvider } from './context/ReportPrototypeContext';
 import { TopGoProvider, useTopGo } from './context/TopGoContext';
+import { VisualHomepageBuilderProvider } from './context/VisualHomepageBuilderContext';
+import { PlatformConfigPhase1Provider } from './context/PlatformConfigPhase1Context';
+import { PlatformCatalogPhase2Provider } from './context/PlatformCatalogPhase2Context';
+import { PlatformBusinessRulesPhase3Provider } from './context/PlatformBusinessRulesPhase3Context';
+import { PlatformTransactionPhase4Provider } from './context/PlatformTransactionPhase4Context';
 
 const TopGoWorkspace: React.FC = () => {
   const { activeSystem, toastMessage } = useTopGo();
@@ -45,7 +51,19 @@ export default function App() {
       <CategoryPrototypeProvider>
         <LoyaltyPrototypeProvider>
           <ReportPrototypeProvider>
-            <TopGoWorkspace />
+            <HomepageBuilderPrototypeProvider>
+              <VisualHomepageBuilderProvider>
+                <PlatformConfigPhase1Provider>
+                  <PlatformCatalogPhase2Provider>
+                    <PlatformBusinessRulesPhase3Provider>
+                      <PlatformTransactionPhase4Provider>
+                        <TopGoWorkspace />
+                      </PlatformTransactionPhase4Provider>
+                    </PlatformBusinessRulesPhase3Provider>
+                  </PlatformCatalogPhase2Provider>
+                </PlatformConfigPhase1Provider>
+              </VisualHomepageBuilderProvider>
+            </HomepageBuilderPrototypeProvider>
           </ReportPrototypeProvider>
         </LoyaltyPrototypeProvider>
       </CategoryPrototypeProvider>

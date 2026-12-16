@@ -1,15 +1,20 @@
 import React, { useState } from 'react';
 import {
   Award,
+  BarChart3,
   CalendarCheck,
   ChevronDown,
   ChevronRight,
   DollarSign,
+  Layers,
   LayoutDashboard,
   LayoutTemplate,
   Megaphone,
   Menu,
   MessageSquareText,
+  Package,
+  ReceiptText,
+  Scale,
   Settings,
   ShieldAlert,
   SlidersHorizontal,
@@ -18,18 +23,52 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { BusinessVerticalManagementPage } from './phase1/BusinessVerticalManagementPage';
+import { MerchantShopConfigPage } from './phase1/MerchantShopConfigPage';
+import { ProductAttributesManagementPage } from './phase1/ProductAttributesManagementPage';
+import { ProductCategoryManagementPage } from './phase1/ProductCategoryManagementPage';
+import { ShopCategoryManagementPage } from './phase1/ShopCategoryManagementPage';
+import { InventoryManagementPage } from './phase2/InventoryManagementPage';
+import { PricingManagementPage } from './phase2/PricingManagementPage';
+import { ProductManagementPage } from './phase2/ProductManagementPage';
+import { ProductOptionsAddonsPage } from './phase2/ProductOptionsAddonsPage';
+import { ProductTypesPage } from './phase2/ProductTypesPage';
+import { ProductVariantsPage } from './phase2/ProductVariantsPage';
+import { DrinksRulesPage, FoodRulesPage } from './phase3/FoodDrinksRulesPages';
+import { HotelRulesPage, MallRulesPage } from './phase3/HotelMallRulesPages';
+import { SharedBusinessPoliciesPage } from './phase3/SharedBusinessPoliciesPage';
+import {
+  SpaRulesPage,
+  SportsRulesPage,
+  ToursRulesPage,
+} from './phase3/ToursSportsSpaRulesPages';
+import { VerticalOverviewDashboard } from './phase3/VerticalOverviewDashboard';
+import { BookingManagementPage } from './phase4/BookingManagementPage';
+import { CancellationManagementPage } from './phase4/CancellationManagementPage';
+import { MerchantSettlementPage } from './phase4/MerchantSettlementPage';
+import { OrderManagementPage } from './phase4/OrderManagementPage';
+import { PaymentManagementPage } from './phase4/PaymentManagementPage';
+import { Phase4DeepLink } from './phase4/Phase4SharedUi';
+import { RefundManagementPage } from './phase4/RefundManagementPage';
+import { TransactionDashboardPage } from './phase4/TransactionDashboardPage';
 import { useTopGo } from '../../context/TopGoContext';
 import { TopGoLogo } from '../shared/TopGoBrand';
+import { PlatformAnalytics } from './PlatformAnalytics';
 import { PlatformCategoryArchitecture } from './PlatformCategoryArchitecture';
+import { PlatformCheckinManagement } from './PlatformCheckinManagement';
+import { PlatformCommunity } from './PlatformCommunity';
 import { PlatformContentReviews } from './PlatformContentReviews';
 import { PlatformCoreModules } from './PlatformCoreModules';
 import { PlatformHomepage } from './PlatformHomepage';
+import { PlatformHomepageBuilder } from './PlatformHomepageBuilder';
 import {
   PlatformLoyaltyPrototype,
   PlatformLoyaltySection,
 } from './PlatformLoyaltyPrototype';
 import { PlatformOverview } from './PlatformOverview';
+import { PlatformPublishingHistory } from './PlatformPublishingHistory';
 import { PlatformReportManagement } from './PlatformReportManagement';
+import { PlatformSectionLibrary } from './PlatformSectionLibrary';
 import { PlatformShopConfig } from './PlatformShopConfig';
 
 interface NavGroup {
@@ -40,7 +79,7 @@ interface NavGroup {
 }
 
 const SIDEBAR_GROUPS: NavGroup[] = [
-  { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+  { id: 'overview', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
   { id: 'merchants', label: 'Merchants', icon: <Store className="w-4 h-4" /> },
   { id: 'users', label: 'Users', icon: <Users className="w-4 h-4" /> },
   { id: 'deals', label: 'Group Deals', icon: <Tag className="w-4 h-4" /> },
@@ -55,8 +94,65 @@ const SIDEBAR_GROUPS: NavGroup[] = [
       { id: 'loyalty_ledger', label: 'Points Ledger' },
       { id: 'loyalty_membership', label: 'Membership Management' },
       { id: 'loyalty_rewards', label: 'Rewards Management' },
+      { id: 'loyalty_redemptions', label: 'Redemption Management' },
       { id: 'loyalty_settlement', label: 'Merchant Settlement' },
       { id: 'loyalty_reports', label: 'Points Reports' },
+    ],
+  },
+  {
+    id: 'platform_configuration',
+    label: 'Platform Configuration',
+    icon: <Layers className="w-4 h-4" />,
+    children: [
+      { id: 'phase1_verticals', label: 'Business Vertical Management' },
+      { id: 'phase1_shop_categories', label: 'Shop Category Management' },
+      { id: 'phase1_product_categories', label: 'Product Category Management' },
+      { id: 'phase1_product_attributes', label: 'Product Attributes Management' },
+      { id: 'phase1_merchant_shop_config', label: 'Merchant & Shop Configuration' },
+    ],
+  },
+  {
+    id: 'product_catalog',
+    label: 'Product & Service Catalog',
+    icon: <Package className="w-4 h-4" />,
+    children: [
+      { id: 'phase2_products', label: 'Product Management' },
+      { id: 'phase2_product_types', label: 'Product Types' },
+      { id: 'phase2_variants', label: 'Product Variants' },
+      { id: 'phase2_options', label: 'Options & Add-ons' },
+      { id: 'phase2_pricing', label: 'Pricing Management' },
+      { id: 'phase2_inventory', label: 'Inventory Management' },
+    ],
+  },
+  {
+    id: 'business_rules',
+    label: 'Business Rules',
+    icon: <Scale className="w-4 h-4" />,
+    children: [
+      { id: 'phase3_overview', label: 'Vertical Overview' },
+      { id: 'phase3_food', label: 'Food Rules' },
+      { id: 'phase3_drinks', label: 'Drinks Rules' },
+      { id: 'phase3_hotel', label: 'Hotel Rules' },
+      { id: 'phase3_mall', label: 'Mall Rules' },
+      { id: 'phase3_tours', label: 'Tours Rules' },
+      { id: 'phase3_sports', label: 'Sports Rules' },
+      { id: 'phase3_spa', label: 'SPA Rules' },
+      { id: 'phase3_policies', label: 'Shared Business Policies' },
+    ],
+  },
+  {
+    id: 'transaction_mgmt',
+    label: 'Transaction Management',
+    icon: <ReceiptText className="w-4 h-4" />,
+    children: [
+      { id: 'phase4_dashboard', label: 'Transaction Dashboard' },
+      { id: 'phase4_orders', label: 'Order Management' },
+      { id: 'phase4_bookings', label: 'Booking Management' },
+      { id: 'phase4_payments', label: 'Payment Management' },
+      { id: 'phase4_cancellations', label: 'Cancellation Management' },
+      { id: 'phase4_refunds', label: 'Refund Management' },
+      { id: 'phase4_settlements', label: 'Merchant Settlement' },
+      { id: 'checkin_mgmt', label: 'Check-in Code Management' },
     ],
   },
   {
@@ -67,7 +163,7 @@ const SIDEBAR_GROUPS: NavGroup[] = [
       { id: 'config_categories', label: 'Shop Categories' },
       { id: 'prod_categories', label: 'Product Categories' },
       { id: 'menu_categories', label: 'Menu Categories' },
-      { id: 'config_filters', label: 'Filter Management' },
+      { id: 'config_filters', label: 'Search & Filter Management' },
       { id: 'config_tags', label: 'Tags Management' },
       { id: 'config_payments', label: 'Payment Methods' },
       { id: 'config_sorting', label: 'Sorting Management' },
@@ -82,7 +178,9 @@ const SIDEBAR_GROUPS: NavGroup[] = [
       { id: 'home_categories', label: 'Homepage Categories' },
       { id: 'home_featured', label: 'Featured Shops' },
       { id: 'home_recommendations', label: 'Recommendation Settings' },
-      { id: 'home_sections', label: 'Homepage Sections' },
+      { id: 'home_builder', label: 'Homepage Builder' },
+      { id: 'home_section_library', label: 'Section Library' },
+      { id: 'home_publishing_history', label: 'Publishing History' },
     ],
   },
   {
@@ -101,11 +199,13 @@ const SIDEBAR_GROUPS: NavGroup[] = [
     label: 'Feed Content Moderation',
     icon: <ShieldAlert className="w-4 h-4" />,
     children: [
+      { id: 'community_mgmt', label: 'Community Management' },
       { id: 'moderation_dashboard', label: 'Moderation Dashboard' },
       { id: 'moderation_reports', label: 'Report Management' },
       { id: 'moderation_settings', label: 'Report Settings' },
     ],
   },
+  { id: 'analytics_reports', label: 'Reports & Analytics', icon: <BarChart3 className="w-4 h-4" /> },
   { id: 'bookings', label: 'Booking Management', icon: <CalendarCheck className="w-4 h-4" /> },
   {
     id: 'marketing',
@@ -148,8 +248,14 @@ const SIDEBAR_GROUPS: NavGroup[] = [
 export const PlatformShell: React.FC = () => {
   const { state } = useTopGo();
   const [activeSection, setActiveSection] = useState<string>('overview');
+  const [lastCmsSection, setLastCmsSection] = useState<string>('home_banners');
+  const [phase4DeepLinkId, setPhase4DeepLinkId] = useState<string | undefined>(undefined);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     loyalty_rewards: true,
+    platform_configuration: true,
+    product_catalog: true,
+    business_rules: true,
+    transaction_mgmt: true,
     shop_config: true,
     homepage_mgmt: true,
     content_reviews: false,
@@ -161,13 +267,32 @@ export const PlatformShell: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const navigateTo = (id: string) => {
-    setActiveSection(id);
+    const resolvedId =
+      id === 'products'
+        ? 'phase2_products'
+        : id === 'community'
+        ? 'community_mgmt'
+        : id === 'finance'
+        ? 'finance_transactions'
+        : id;
+    if (activeSection !== 'home_builder' && resolvedId === 'home_builder') {
+      setLastCmsSection(activeSection);
+    }
+    setPhase4DeepLinkId(undefined);
+    setActiveSection(resolvedId);
     setMobileMenuOpen(false);
     // Auto-expand parent group if navigating programmatically
-    const parent = SIDEBAR_GROUPS.find((g) => g.children?.some((c) => c.id === id));
+    const parent = SIDEBAR_GROUPS.find((g) => g.children?.some((c) => c.id === resolvedId));
     if (parent) {
       setExpandedGroups((prev) => ({ ...prev, [parent.id]: true }));
     }
+  };
+
+  const handlePhase4DeepLink = (target: Phase4DeepLink) => {
+    setPhase4DeepLinkId(target.entityId);
+    setActiveSection(target.section);
+    setMobileMenuOpen(false);
+    setExpandedGroups((prev) => ({ ...prev, transaction_mgmt: true }));
   };
 
   const getBreadcrumb = (): string => {
@@ -276,6 +401,14 @@ export const PlatformShell: React.FC = () => {
     </div>
   );
 
+  if (activeSection === 'home_builder') {
+    return (
+      <PlatformHomepageBuilder
+        onExitBuilder={() => navigateTo(lastCmsSection || 'home_banners')}
+      />
+    );
+  }
+
   return (
     <div className="min-h-[calc(100vh-44px)] bg-slate-100/75 flex">
       {/* Desktop Left Sidebar */}
@@ -365,9 +498,20 @@ export const PlatformShell: React.FC = () => {
           {(activeSection === 'home_banners' ||
             activeSection === 'home_categories' ||
             activeSection === 'home_featured' ||
-            activeSection === 'home_recommendations' ||
-            activeSection === 'home_sections') && (
+            activeSection === 'home_recommendations') && (
             <PlatformHomepage subSection={activeSection} />
+          )}
+
+          {activeSection === 'home_section_library' && (
+            <PlatformSectionLibrary
+              onNavigateToBuilder={() => navigateTo('home_builder')}
+            />
+          )}
+
+          {activeSection === 'home_publishing_history' && (
+            <PlatformPublishingHistory
+              onNavigateToBuilder={() => navigateTo('home_builder')}
+            />
           )}
 
           {(activeSection === 'content_audit' ||
@@ -383,6 +527,102 @@ export const PlatformShell: React.FC = () => {
             <PlatformReportManagement
               subSection={activeSection}
               onNavigate={navigateTo}
+            />
+          )}
+
+          {(activeSection === 'community_mgmt' || activeSection === 'community') && (
+            <PlatformCommunity />
+          )}
+
+          {activeSection === 'checkin_mgmt' && <PlatformCheckinManagement />}
+          {activeSection === 'analytics_reports' && <PlatformAnalytics />}
+
+          {activeSection === 'phase1_verticals' && <BusinessVerticalManagementPage />}
+          {activeSection === 'phase1_shop_categories' && <ShopCategoryManagementPage />}
+          {activeSection === 'phase1_product_categories' && <ProductCategoryManagementPage />}
+          {activeSection === 'phase1_product_attributes' && <ProductAttributesManagementPage />}
+          {activeSection === 'phase1_merchant_shop_config' && <MerchantShopConfigPage />}
+
+          {activeSection === 'phase2_products' && (
+            <ProductManagementPage onNavigateSection={navigateTo} />
+          )}
+          {activeSection === 'phase2_product_types' && <ProductTypesPage />}
+          {activeSection === 'phase2_variants' && <ProductVariantsPage />}
+          {activeSection === 'phase2_options' && <ProductOptionsAddonsPage />}
+          {activeSection === 'phase2_pricing' && <PricingManagementPage />}
+          {activeSection === 'phase2_inventory' && <InventoryManagementPage />}
+
+          {activeSection === 'phase3_overview' && (
+            <VerticalOverviewDashboard onNavigateSection={navigateTo} />
+          )}
+          {activeSection === 'phase3_food' && (
+            <FoodRulesPage onBackToOverview={() => navigateTo('phase3_overview')} />
+          )}
+          {activeSection === 'phase3_drinks' && (
+            <DrinksRulesPage onBackToOverview={() => navigateTo('phase3_overview')} />
+          )}
+          {activeSection === 'phase3_hotel' && (
+            <HotelRulesPage onBackToOverview={() => navigateTo('phase3_overview')} />
+          )}
+          {activeSection === 'phase3_mall' && (
+            <MallRulesPage onBackToOverview={() => navigateTo('phase3_overview')} />
+          )}
+          {activeSection === 'phase3_tours' && (
+            <ToursRulesPage onBackToOverview={() => navigateTo('phase3_overview')} />
+          )}
+          {activeSection === 'phase3_sports' && (
+            <SportsRulesPage onBackToOverview={() => navigateTo('phase3_overview')} />
+          )}
+          {activeSection === 'phase3_spa' && (
+            <SpaRulesPage onBackToOverview={() => navigateTo('phase3_overview')} />
+          )}
+          {activeSection === 'phase3_policies' && (
+            <SharedBusinessPoliciesPage onNavigateSection={navigateTo} />
+          )}
+
+          {activeSection === 'phase4_dashboard' && (
+            <TransactionDashboardPage onNavigateDeepLink={handlePhase4DeepLink} />
+          )}
+          {activeSection === 'phase4_orders' && (
+            <OrderManagementPage
+              initialSelectedId={phase4DeepLinkId}
+              onConsumeInitialId={() => setPhase4DeepLinkId(undefined)}
+              onNavigateDeepLink={handlePhase4DeepLink}
+            />
+          )}
+          {activeSection === 'phase4_bookings' && (
+            <BookingManagementPage
+              initialSelectedId={phase4DeepLinkId}
+              onConsumeInitialId={() => setPhase4DeepLinkId(undefined)}
+              onNavigateDeepLink={handlePhase4DeepLink}
+            />
+          )}
+          {activeSection === 'phase4_payments' && (
+            <PaymentManagementPage
+              initialSelectedId={phase4DeepLinkId}
+              onConsumeInitialId={() => setPhase4DeepLinkId(undefined)}
+              onNavigateDeepLink={handlePhase4DeepLink}
+            />
+          )}
+          {activeSection === 'phase4_cancellations' && (
+            <CancellationManagementPage
+              initialSelectedId={phase4DeepLinkId}
+              onConsumeInitialId={() => setPhase4DeepLinkId(undefined)}
+              onNavigateDeepLink={handlePhase4DeepLink}
+            />
+          )}
+          {activeSection === 'phase4_refunds' && (
+            <RefundManagementPage
+              initialSelectedId={phase4DeepLinkId}
+              onConsumeInitialId={() => setPhase4DeepLinkId(undefined)}
+              onNavigateDeepLink={handlePhase4DeepLink}
+            />
+          )}
+          {activeSection === 'phase4_settlements' && (
+            <MerchantSettlementPage
+              initialSelectedId={phase4DeepLinkId}
+              onConsumeInitialId={() => setPhase4DeepLinkId(undefined)}
+              onNavigateDeepLink={handlePhase4DeepLink}
             />
           )}
 

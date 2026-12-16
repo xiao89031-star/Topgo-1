@@ -216,6 +216,17 @@ export const UserExplore: React.FC<{
     productSort,
   ]);
 
+  const activeFiltersOrdered = useMemo(
+    () =>
+      state.filters
+        .filter((f) => f.status === 'active')
+        .sort((a, b) => a.displayOrder - b.displayOrder),
+    [state.filters]
+  );
+
+  const isCategoryFilterEnabled = activeFiltersOrdered.some((f) => f.group === 'category');
+  const isAvailabilityFilterEnabled = activeFiltersOrdered.some((f) => f.group === 'availability');
+
   const activeFilterCount = getActiveFilterCount(filters);
 
   const resetFilters = () => {
@@ -355,49 +366,51 @@ export const UserExplore: React.FC<{
       {/* SHOPS DISCOVERY MODE */}
       {catalogMode === 'shops' && (
         <>
-          {/* Shop Categories Strip */}
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            <button
-              type="button"
-              onClick={() =>
-                setFilters((prev) => ({
-                  ...prev,
-                  mainCategoryId: 'all',
-                  subcategoryId: 'all',
-                }))
-              }
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer border ${
-                filters.mainCategoryId === 'all'
-                  ? 'bg-green-600 border-green-600 text-white'
-                  : 'bg-white border-slate-200 text-slate-700'
-              }`}
-            >
-              All
-            </button>
-            {activeShopCategories.map((cat) => (
+          {/* Shop Categories Strip (synced with CMS Business Category filter status) */}
+          {isCategoryFilterEnabled && (
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               <button
-                key={cat.id}
                 type="button"
                 onClick={() =>
                   setFilters((prev) => ({
                     ...prev,
-                    mainCategoryId: cat.id,
+                    mainCategoryId: 'all',
                     subcategoryId: 'all',
                   }))
                 }
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer border ${
-                  filters.mainCategoryId === cat.id
+                  filters.mainCategoryId === 'all'
                     ? 'bg-green-600 border-green-600 text-white'
                     : 'bg-white border-slate-200 text-slate-700'
                 }`}
               >
-                {getLocalizedName(cat.name, language)}
+                All
               </button>
-            ))}
-          </div>
+              {activeShopCategories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() =>
+                    setFilters((prev) => ({
+                      ...prev,
+                      mainCategoryId: cat.id,
+                      subcategoryId: 'all',
+                    }))
+                  }
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer border ${
+                    filters.mainCategoryId === cat.id
+                      ? 'bg-green-600 border-green-600 text-white'
+                      : 'bg-white border-slate-200 text-slate-700'
+                  }`}
+                >
+                  {getLocalizedName(cat.name, language)}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Contextual Shop Subcategories Strip */}
-          {contextualShopSubcategories.length > 0 && (
+          {isCategoryFilterEnabled && contextualShopSubcategories.length > 0 && (
             <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
               <button
                 type="button"
@@ -465,17 +478,29 @@ export const UserExplore: React.FC<{
               </select>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setFilters((prev) => ({ ...prev, openNow: !prev.openNow }))}
-              className={`h-9 px-3 rounded-xl border text-xs font-semibold shrink-0 cursor-pointer ${
-                filters.openNow
-                  ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-                  : 'border-slate-200 bg-white text-slate-700'
-              }`}
-            >
-              {t(language, 'openNow')}
-            </button>
+            {isAvailabilityFilterEnabled && (
+              <button
+                type="button"
+                onClick={() => setFilters((prev) => ({ ...prev, openNow: !prev.openNow }))}
+                className={`h-9 px-3 rounded-xl border text-xs font-semibold shrink-0 cursor-pointer ${
+                  filters.openNow
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                    : 'border-slate-200 bg-white text-slate-700'
+                }`}
+              >
+                {t(language, 'openNow')}
+              </button>
+            )}
+
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-rose-600 shrink-0 cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
 
             <button
               type="button"
@@ -932,189 +957,277 @@ export const UserExplore: React.FC<{
             </div>
 
             <div className="p-5 overflow-y-auto space-y-5">
-              {/* Distance Slider */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-800">
-                  <span>{t(language, 'distance')}</span>
-                  <span className="tabular-nums text-green-700">{filters.maxDistanceKm} km</span>
-                </div>
-                <input
-                  type="range"
-                  min={minRadius}
-                  max={maxRadius}
-                  step={0.5}
-                  disabled={!userAdjustableDistance}
-                  value={filters.maxDistanceKm}
-                  onChange={(e) =>
-                    setFilters((prev) => ({
-                      ...prev,
-                      maxDistanceKm: Number(e.target.value),
-                    }))
+              {activeFiltersOrdered.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-6">
+                  All search filters are currently disabled in Platform CMS.
+                </p>
+              ) : (
+                activeFiltersOrdered.map((flt) => {
+                  if (flt.group === 'category') {
+                    return (
+                      <div key={flt.id} className="space-y-2">
+                        <p className="text-xs font-semibold text-slate-800">{flt.name}</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFilters((prev) => ({
+                                ...prev,
+                                mainCategoryId: 'all',
+                                subcategoryId: 'all',
+                              }))
+                            }
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                              filters.mainCategoryId === 'all'
+                                ? 'bg-green-600 border-green-600 text-white'
+                                : 'bg-white border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            All Verticals
+                          </button>
+                          {activeShopCategories.map((cat) => {
+                            const active = filters.mainCategoryId === cat.id;
+                            return (
+                              <button
+                                key={cat.id}
+                                type="button"
+                                onClick={() =>
+                                  setFilters((prev) => ({
+                                    ...prev,
+                                    mainCategoryId: active ? 'all' : cat.id,
+                                    subcategoryId: 'all',
+                                  }))
+                                }
+                                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                                  active
+                                    ? 'bg-green-600 border-green-600 text-white'
+                                    : 'bg-white border-slate-200 text-slate-700'
+                                }`}
+                              >
+                                {getLocalizedName(cat.name, language)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
                   }
-                  className="w-full accent-green-600"
-                />
-                <div className="flex justify-between text-[10px] text-slate-400 tabular-nums">
-                  <span>{minRadius} km</span>
-                  <span>{maxRadius} km</span>
-                </div>
-              </div>
 
-              {/* Price Levels */}
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-800">{t(language, 'pricePerPerson')}</p>
-                <div className="grid grid-cols-4 gap-2">
-                  {([1, 2, 3, 4] as const).map((lvl) => {
-                    const active = filters.priceLevels.includes(lvl);
+                  if (flt.group === 'distance') {
                     return (
-                      <button
-                        key={lvl}
-                        type="button"
-                        onClick={() =>
-                          setFilters((prev) => ({
-                            ...prev,
-                            priceLevels: active
-                              ? prev.priceLevels.filter((x) => x !== lvl)
-                              : [...prev.priceLevels, lvl],
-                          }))
-                        }
-                        className={`py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                          active
-                            ? 'bg-green-600 border-green-600 text-white'
-                            : 'bg-white border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {formatPriceLevel(lvl)}
-                      </button>
+                      <div key={flt.id} className="space-y-2">
+                        <div className="flex items-center justify-between text-xs font-semibold text-slate-800">
+                          <span>{flt.name}</span>
+                          <span className="tabular-nums text-green-700">
+                            {filters.maxDistanceKm} km
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={minRadius}
+                          max={maxRadius}
+                          step={0.5}
+                          disabled={!userAdjustableDistance}
+                          value={filters.maxDistanceKm}
+                          onChange={(e) =>
+                            setFilters((prev) => ({
+                              ...prev,
+                              maxDistanceKm: Number(e.target.value),
+                            }))
+                          }
+                          className="w-full accent-green-600"
+                        />
+                        <div className="flex justify-between text-[10px] text-slate-400 tabular-nums">
+                          <span>{minRadius} km</span>
+                          <span>{maxRadius} km</span>
+                        </div>
+                      </div>
                     );
-                  })}
-                </div>
-              </div>
+                  }
 
-              {/* Availability Toggles */}
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-800">{t(language, 'availability')}</p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setFilters((prev) => ({ ...prev, openNow: !prev.openNow }))}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
-                      filters.openNow
-                        ? 'bg-green-600 border-green-600 text-white'
-                        : 'bg-white border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    {t(language, 'openNow')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFilters((prev) => ({ ...prev, openLate: !prev.openLate }))}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
-                      filters.openLate
-                        ? 'bg-green-600 border-green-600 text-white'
-                        : 'bg-white border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    {t(language, 'openLate')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFilters((prev) => ({ ...prev, under20: !prev.under20 }))}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
-                      filters.under20
-                        ? 'bg-green-600 border-green-600 text-white'
-                        : 'bg-white border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    {t(language, 'under20')}
-                  </button>
-                </div>
-              </div>
+                  if (flt.group === 'price') {
+                    return (
+                      <div key={flt.id} className="space-y-2">
+                        <p className="text-xs font-semibold text-slate-800">{flt.name}</p>
+                        <div className="grid grid-cols-4 gap-2">
+                          {([1, 2, 3, 4] as const).map((lvl) => {
+                            const active = filters.priceLevels.includes(lvl);
+                            return (
+                              <button
+                                key={lvl}
+                                type="button"
+                                onClick={() =>
+                                  setFilters((prev) => ({
+                                    ...prev,
+                                    priceLevels: active
+                                      ? prev.priceLevels.filter((x) => x !== lvl)
+                                      : [...prev.priceLevels, lvl],
+                                  }))
+                                }
+                                className={`py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                                  active
+                                    ? 'bg-green-600 border-green-600 text-white'
+                                    : 'bg-white border-slate-200 text-slate-700'
+                                }`}
+                              >
+                                {formatPriceLevel(lvl)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  }
 
-              {/* Payment Methods */}
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-800">{t(language, 'paymentMethods')}</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {activePaymentMethods.map((pm) => {
-                    const active = filters.paymentMethodIds.includes(pm.id);
+                  if (flt.group === 'availability') {
                     return (
-                      <button
-                        key={pm.id}
-                        type="button"
-                        onClick={() =>
-                          setFilters((prev) => ({
-                            ...prev,
-                            paymentMethodIds: active
-                              ? prev.paymentMethodIds.filter((id) => id !== pm.id)
-                              : [...prev.paymentMethodIds, pm.id],
-                          }))
-                        }
-                        className={`px-3 py-1.5 rounded-xl border text-xs font-medium cursor-pointer ${
-                          active
-                            ? 'bg-green-600 border-green-600 text-white'
-                            : 'bg-white border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {pm.labels ? getLocalizedName(pm.labels, language) : pm.name}
-                      </button>
+                      <div key={flt.id} className="space-y-2">
+                        <p className="text-xs font-semibold text-slate-800">{flt.name}</p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFilters((prev) => ({ ...prev, openNow: !prev.openNow }))
+                            }
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                              filters.openNow
+                                ? 'bg-green-600 border-green-600 text-white'
+                                : 'bg-white border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {t(language, 'openNow')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFilters((prev) => ({ ...prev, openLate: !prev.openLate }))
+                            }
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                              filters.openLate
+                                ? 'bg-green-600 border-green-600 text-white'
+                                : 'bg-white border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {t(language, 'openLate')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFilters((prev) => ({ ...prev, under20: !prev.under20 }))
+                            }
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                              filters.under20
+                                ? 'bg-green-600 border-green-600 text-white'
+                                : 'bg-white border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {t(language, 'under20')}
+                          </button>
+                        </div>
+                      </div>
                     );
-                  })}
-                </div>
-              </div>
+                  }
 
-              {/* Reviewer & Merchant Tags */}
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-800">{t(language, 'reviewerTags')}</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {approvedReviewTags.map((rt) => {
-                    const active = filters.reviewerTagKeywords.includes(rt.keyword);
+                  if (flt.group === 'payment_methods') {
                     return (
-                      <button
-                        key={rt.id}
-                        type="button"
-                        onClick={() =>
-                          setFilters((prev) => ({
-                            ...prev,
-                            reviewerTagKeywords: active
-                              ? prev.reviewerTagKeywords.filter((k) => k !== rt.keyword)
-                              : [...prev.reviewerTagKeywords, rt.keyword],
-                          }))
-                        }
-                        className={`px-2.5 py-1 rounded-lg border text-xs font-medium cursor-pointer ${
-                          active
-                            ? 'bg-slate-900 border-slate-900 text-white'
-                            : 'bg-white border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {getLocalizedName(rt.label, language)}
-                      </button>
+                      <div key={flt.id} className="space-y-2">
+                        <p className="text-xs font-semibold text-slate-800">{flt.name}</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {activePaymentMethods.map((pm) => {
+                            const active = filters.paymentMethodIds.includes(pm.id);
+                            return (
+                              <button
+                                key={pm.id}
+                                type="button"
+                                onClick={() =>
+                                  setFilters((prev) => ({
+                                    ...prev,
+                                    paymentMethodIds: active
+                                      ? prev.paymentMethodIds.filter((id) => id !== pm.id)
+                                      : [...prev.paymentMethodIds, pm.id],
+                                  }))
+                                }
+                                className={`px-3 py-1.5 rounded-xl border text-xs font-medium cursor-pointer ${
+                                  active
+                                    ? 'bg-green-600 border-green-600 text-white'
+                                    : 'bg-white border-slate-200 text-slate-700'
+                                }`}
+                              >
+                                {pm.labels ? getLocalizedName(pm.labels, language) : pm.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     );
-                  })}
-                  {activeMerchantTags.map((mt) => {
-                    const active = filters.reviewerTagKeywords.includes(mt.name.en);
+                  }
+
+                  if (flt.group === 'reviewer_tags' || flt.group === 'merchant_tags') {
                     return (
-                      <button
-                        key={mt.id}
-                        type="button"
-                        onClick={() =>
-                          setFilters((prev) => ({
-                            ...prev,
-                            reviewerTagKeywords: active
-                              ? prev.reviewerTagKeywords.filter((k) => k !== mt.name.en)
-                              : [...prev.reviewerTagKeywords, mt.name.en],
-                          }))
-                        }
-                        className={`px-2.5 py-1 rounded-lg border text-xs font-medium cursor-pointer ${
-                          active
-                            ? 'bg-slate-900 border-slate-900 text-white'
-                            : 'bg-white border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {getLocalizedName(mt.name, language)}
-                      </button>
+                      <div key={flt.id} className="space-y-2">
+                        <p className="text-xs font-semibold text-slate-800">{flt.name}</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {flt.group === 'reviewer_tags' &&
+                            approvedReviewTags.map((rt) => {
+                              const active = filters.reviewerTagKeywords.includes(rt.keyword);
+                              return (
+                                <button
+                                  key={rt.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setFilters((prev) => ({
+                                      ...prev,
+                                      reviewerTagKeywords: active
+                                        ? prev.reviewerTagKeywords.filter(
+                                            (k) => k !== rt.keyword
+                                          )
+                                        : [...prev.reviewerTagKeywords, rt.keyword],
+                                    }))
+                                  }
+                                  className={`px-2.5 py-1 rounded-lg border text-xs font-medium cursor-pointer ${
+                                    active
+                                      ? 'bg-slate-900 border-slate-900 text-white'
+                                      : 'bg-white border-slate-200 text-slate-700'
+                                  }`}
+                                >
+                                  {getLocalizedName(rt.label, language)}
+                                </button>
+                              );
+                            })}
+                          {activeMerchantTags.map((mt) => {
+                            const active = filters.reviewerTagKeywords.includes(mt.name.en);
+                            return (
+                              <button
+                                key={mt.id}
+                                type="button"
+                                onClick={() =>
+                                  setFilters((prev) => ({
+                                    ...prev,
+                                    reviewerTagKeywords: active
+                                      ? prev.reviewerTagKeywords.filter(
+                                          (k) => k !== mt.name.en
+                                        )
+                                      : [...prev.reviewerTagKeywords, mt.name.en],
+                                  }))
+                                }
+                                className={`px-2.5 py-1 rounded-lg border text-xs font-medium cursor-pointer ${
+                                  active
+                                    ? 'bg-slate-900 border-slate-900 text-white'
+                                    : 'bg-white border-slate-200 text-slate-700'
+                                }`}
+                              >
+                                {getLocalizedName(mt.name, language)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     );
-                  })}
-                </div>
-              </div>
+                  }
+
+                  return null;
+                })
+              )}
             </div>
 
             <div className="px-5 py-3.5 border-t border-slate-200 flex gap-2.5 bg-slate-50">

@@ -1,15 +1,19 @@
 import React, { useState } from 'react';
 import {
   Award,
+  BarChart3,
   CalendarCheck,
   ChevronDown,
   ChevronRight,
   ExternalLink,
   Image as ImageIcon,
+  Inbox,
   LayoutDashboard,
   Menu,
   MessageSquareText,
+  QrCode,
   Settings,
+  ShoppingBag,
   Store,
   Tag,
   Ticket,
@@ -27,21 +31,26 @@ import {
 import { MerchantMenuPrototype } from './MerchantMenuPrototype';
 import { MerchantOperations } from './MerchantOperations';
 import { MerchantOverview } from './MerchantOverview';
+import { MerchantPhase5Pages, MerchantPhase5Section } from './MerchantPhase5Pages';
 import { MerchantProfile } from './MerchantProfile';
 
 type MerchantTab =
   | 'overview'
   | 'profile'
   | 'menu'
+  | 'orders'
   | 'deals'
   | 'loyalty_dashboard'
   | 'loyalty_my_rewards'
   | 'loyalty_redemptions'
   | 'loyalty_settlement'
   | 'bookings'
+  | 'customer_requests'
+  | 'checkin_verification'
   | 'reviews'
   | 'photos'
   | 'vouchers'
+  | 'reports'
   | 'finance'
   | 'settings';
 
@@ -52,16 +61,20 @@ interface MerchantNavItem {
 }
 
 const MERCHANT_NAV_ITEMS: MerchantNavItem[] = [
-  { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+  { id: 'overview', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
   { id: 'profile', label: 'Shop Profile', icon: <Store className="w-4 h-4" /> },
-  { id: 'menu', label: 'Menu Management', icon: <UtensilsCrossed className="w-4 h-4" /> },
-  { id: 'deals', label: 'Deals & Promotions', icon: <Tag className="w-4 h-4" /> },
+  { id: 'menu', label: 'Product & Service Management', icon: <UtensilsCrossed className="w-4 h-4" /> },
+  { id: 'orders', label: 'Order Management', icon: <ShoppingBag className="w-4 h-4" /> },
   { id: 'bookings', label: 'Booking Management', icon: <CalendarCheck className="w-4 h-4" /> },
+  { id: 'customer_requests', label: 'Customer Requests', icon: <Inbox className="w-4 h-4" /> },
+  { id: 'checkin_verification', label: 'Check-in Code Verification', icon: <QrCode className="w-4 h-4" /> },
+  { id: 'deals', label: 'Deals & Promotions', icon: <Tag className="w-4 h-4" /> },
   { id: 'reviews', label: 'Review Management', icon: <MessageSquareText className="w-4 h-4" /> },
   { id: 'photos', label: 'Photos Management', icon: <ImageIcon className="w-4 h-4" /> },
   { id: 'vouchers', label: 'Shop Vouchers', icon: <Ticket className="w-4 h-4" /> },
+  { id: 'reports', label: 'Business Reports', icon: <BarChart3 className="w-4 h-4" /> },
   { id: 'finance', label: 'Finance / Wallet', icon: <Wallet className="w-4 h-4" /> },
-  { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
+  { id: 'settings', label: 'Account Settings', icon: <Settings className="w-4 h-4" /> },
 ];
 
 const MERCHANT_LOYALTY_SUBITEMS: { id: MerchantLoyaltySection; label: string }[] = [
@@ -326,6 +339,16 @@ export const MerchantShell: React.FC = () => {
               merchant={merchant}
               section={activeTab as MerchantLoyaltySection}
               onNavigate={handleNavigate}
+            />
+          )}
+
+          {(activeTab === 'orders' ||
+            activeTab === 'customer_requests' ||
+            activeTab === 'checkin_verification' ||
+            activeTab === 'reports') && (
+            <MerchantPhase5Pages
+              merchant={merchant}
+              section={activeTab as MerchantPhase5Section}
             />
           )}
 

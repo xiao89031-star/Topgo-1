@@ -62,6 +62,7 @@ export const MerchantLoyaltyPrototype: React.FC<{
   const {
     rewards,
     vouchers,
+    transactions,
     settlements,
     saveMerchantReward,
     verifyVoucherCode,
@@ -394,6 +395,75 @@ export const MerchantLoyaltyPrototype: React.FC<{
             )}
           </section>
         </div>
+
+        {/* Points Usage Overview & Merchant Points Activity */}
+        {(() => {
+          const shortKey = merchant.name.split(' ')[0].toLowerCase();
+          const merchantActivity = transactions.filter(
+            (tx) =>
+              tx.description.toLowerCase().includes(shortKey) ||
+              merchantVouchers.some((v) =>
+                tx.description.toLowerCase().includes(v.rewardName.toLowerCase().slice(0, 12))
+              )
+          );
+          const ptsEarned = merchantActivity
+            .filter((t) => t.points > 0)
+            .reduce((s, t) => s + t.points, 0);
+          const ptsRedeemed = Math.abs(
+            merchantActivity.filter((t) => t.points < 0).reduce((s, t) => s + t.points, 0)
+          );
+
+          return (
+            <section className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display font-bold text-slate-900 text-sm">
+                    Points Usage Overview &amp; Merchant Points Activity
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Customer points earned from visits/reviews and redeemed on rewards at {merchant.name}.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 text-xs tabular-nums">
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold">
+                    Earned: +{ptsEarned.toLocaleString()} pts
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-orange-50 text-orange-700 font-bold">
+                    Redeemed: {ptsRedeemed.toLocaleString()} pts
+                  </span>
+                </div>
+              </div>
+              {merchantActivity.length === 0 ? (
+                <p className="p-6 text-center text-xs text-slate-500">
+                  No points activity logged for {merchant.name} yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 text-xs">
+                  {merchantActivity.slice(0, 8).map((tx) => (
+                    <div
+                      key={tx.id}
+                      className="px-5 py-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 truncate">{tx.description}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {tx.userName} · {tx.type} · {tx.date}
+                        </p>
+                      </div>
+                      <span
+                        className={`font-mono font-bold tabular-nums shrink-0 ${
+                          tx.points >= 0 ? 'text-emerald-700' : 'text-orange-600'
+                        }`}
+                      >
+                        {tx.points >= 0 ? `+${tx.points}` : tx.points} pts
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          );
+        })()}
       </div>
     );
   }

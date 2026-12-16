@@ -1300,6 +1300,13 @@ export const PlatformShopConfig: React.FC<{
     };
 
     const resolveOptionSummary = (flt: FilterConfig): string => {
+      if (flt.group === 'category') {
+        const cats = state.categories.filter((c) => c.status === 'active');
+        return `Refs ${cats.length} Shop Categories (${cats
+          .slice(0, 4)
+          .map((c) => c.name.en)
+          .join(', ')}...)`;
+      }
       if (flt.referencedEntity === 'payment_methods') {
         const linked = state.paymentMethods.filter(
           (pm) => pm.status === 'active' && flt.referencedIds?.includes(pm.id)
@@ -1312,6 +1319,10 @@ export const PlatformShopConfig: React.FC<{
         );
         return `Refs Review Tag IDs (${linked.map((t) => t.keyword).join(', ')})`;
       }
+      if (flt.group === 'merchant_tags') {
+        const linked = state.merchantTags.filter((mt) => mt.status === 'active');
+        return `Refs Merchant Tags (${linked.slice(0, 4).map((t) => t.name.en).join(', ')})`;
+      }
       return flt.options?.map((o) => o.label).join(', ') ?? 'Configured';
     };
 
@@ -1320,10 +1331,10 @@ export const PlatformShopConfig: React.FC<{
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="font-display font-bold text-slate-900 text-xl">
-              Filter Management
+              Search &amp; Filter Management
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Reviewer Tags and Payment Methods reference their master entity IDs — zero duplicated configuration records.
+              Enable, disable, add, and reorder search filters (Business Category, Distance, Price Range, Open Status, Tags). Active changes sync live to User App Explore &amp; Nearby.
             </p>
           </div>
           <button
@@ -1454,16 +1465,24 @@ export const PlatformShopConfig: React.FC<{
                         ? 'payment_methods'
                         : fltGroup === 'reviewer_tags'
                         ? 'review_tags'
+                        : fltGroup === 'category'
+                        ? 'shop_categories'
+                        : fltGroup === 'merchant_tags'
+                        ? 'merchant_tags'
                         : undefined,
                     referencedIds:
                       fltGroup === 'payment_methods'
                         ? state.paymentMethods.map((p) => p.id)
                         : fltGroup === 'reviewer_tags'
                         ? state.reviewTags.map((r) => r.id)
+                        : fltGroup === 'category'
+                        ? state.categories.map((c) => c.id)
+                        : fltGroup === 'merchant_tags'
+                        ? state.merchantTags.map((t) => t.id)
                         : undefined,
                   });
                   setFltDrawerOpen(false);
-                  showToast('Filter configuration saved.');
+                  showToast('Search filter configuration saved & synced to User App.');
                 }}
                 className="p-6 space-y-4"
               >
@@ -1484,11 +1503,14 @@ export const PlatformShopConfig: React.FC<{
                     onChange={(e) => setFltGroup(e.target.value as FilterGroup)}
                     className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
                   >
-                    <option value="price">Price</option>
+                    <option value="category">Business Category</option>
+                    <option value="price">Price Range</option>
                     <option value="distance">Distance</option>
-                    <option value="availability">Availability</option>
-                    <option value="reviewer_tags">Reviewer Tags (Ref IDs)</option>
-                    <option value="payment_methods">Payment Methods (Ref IDs)</option>
+                    <option value="availability">Open Status &amp; Availability</option>
+                    <option value="reviewer_tags">Tags &amp; Reviewer Highlights</option>
+                    <option value="merchant_tags">Merchant Amenity Tags</option>
+                    <option value="payment_methods">Payment Methods</option>
+                    <option value="rating">Minimum Rating</option>
                   </select>
                 </label>
                 <label className="block text-xs font-medium text-slate-700">
