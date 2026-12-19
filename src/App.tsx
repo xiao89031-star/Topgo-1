@@ -19,6 +19,7 @@ import { PlatformConfigPhase1Provider } from './context/PlatformConfigPhase1Cont
 import { PlatformCatalogPhase2Provider } from './context/PlatformCatalogPhase2Context';
 import { PlatformBusinessRulesPhase3Provider } from './context/PlatformBusinessRulesPhase3Context';
 import { PlatformTransactionPhase4Provider } from './context/PlatformTransactionPhase4Context';
+import { CampaignRewardsProvider } from './context/CampaignRewardsContext';
 
 const TopGoWorkspace: React.FC = () => {
   const { activeSystem, toastMessage } = useTopGo();
@@ -57,7 +58,9 @@ export default function App() {
                   <PlatformCatalogPhase2Provider>
                     <PlatformBusinessRulesPhase3Provider>
                       <PlatformTransactionPhase4Provider>
-                        <TopGoWorkspace />
+                        <CampaignRewardsProvider>
+                          <TopGoWorkspace />
+                        </CampaignRewardsProvider>
                       </PlatformTransactionPhase4Provider>
                     </PlatformBusinessRulesPhase3Provider>
                   </PlatformCatalogPhase2Provider>

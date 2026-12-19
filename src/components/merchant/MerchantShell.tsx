@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
+  Flame,
   Image as ImageIcon,
   Inbox,
   LayoutDashboard,
@@ -23,6 +24,10 @@ import {
 } from 'lucide-react';
 import { useTopGo } from '../../context/TopGoContext';
 import { StatusLabel, TopGoLogo } from '../shared/TopGoBrand';
+import {
+  MerchantCampaignModules,
+  MerchantCampaignSectionId,
+} from '../campaign-merchant/MerchantCampaignModules';
 import { MerchantAssetsFinance } from './MerchantAssetsFinance';
 import {
   MerchantLoyaltyPrototype,
@@ -52,7 +57,8 @@ type MerchantTab =
   | 'vouchers'
   | 'reports'
   | 'finance'
-  | 'settings';
+  | 'settings'
+  | MerchantCampaignSectionId;
 
 interface MerchantNavItem {
   id: MerchantTab;
@@ -84,10 +90,20 @@ const MERCHANT_LOYALTY_SUBITEMS: { id: MerchantLoyaltySection; label: string }[]
   { id: 'loyalty_settlement', label: 'Settlement Summary' },
 ];
 
+const MERCHANT_CAMPAIGN_SUBITEMS: { id: MerchantCampaignSectionId; label: string }[] = [
+  { id: 'camp_dashboard', label: 'Campaign Dashboard' },
+  { id: 'camp_my_campaigns', label: 'My Campaigns' },
+  { id: 'camp_create', label: 'Create Campaign' },
+  { id: 'camp_winners', label: 'Winners & Rewards' },
+  { id: 'camp_redemption', label: 'Coupon Redemption' },
+  { id: 'camp_store_settings', label: 'Store Settings' },
+];
+
 export const MerchantShell: React.FC = () => {
   const { state, activeMerchantId, setActiveSystem, showToast } = useTopGo();
   const [activeTab, setActiveTab] = useState<MerchantTab>('overview');
   const [loyaltyExpanded, setLoyaltyExpanded] = useState(true);
+  const [campaignExpanded, setCampaignExpanded] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const merchant =
@@ -117,14 +133,17 @@ export const MerchantShell: React.FC = () => {
   const activeNavLabel =
     MERCHANT_NAV_ITEMS.find((n) => n.id === activeTab)?.label ||
     MERCHANT_LOYALTY_SUBITEMS.find((n) => n.id === activeTab)?.label ||
+    MERCHANT_CAMPAIGN_SUBITEMS.find((n) => n.id === activeTab)?.label ||
     'Overview';
 
   const handleNavigate = (tab: string) => {
     const validMain = MERCHANT_NAV_ITEMS.some((item) => item.id === tab);
     const validLoyalty = MERCHANT_LOYALTY_SUBITEMS.some((item) => item.id === tab);
-    if (validMain || validLoyalty) {
+    const validCampaign = MERCHANT_CAMPAIGN_SUBITEMS.some((item) => item.id === tab);
+    if (validMain || validLoyalty || validCampaign) {
       setActiveTab(tab as MerchantTab);
       if (validLoyalty) setLoyaltyExpanded(true);
+      if (validCampaign) setCampaignExpanded(true);
       setMobileMenuOpen(false);
     }
   };
@@ -206,6 +225,52 @@ export const MerchantShell: React.FC = () => {
           {loyaltyExpanded && (
             <div className="mt-0.5 ml-4 pl-3 border-l border-slate-200 space-y-0.5">
               {MERCHANT_LOYALTY_SUBITEMS.map((sub) => {
+                const isActive = activeTab === sub.id;
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => handleNavigate(sub.id)}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-orange-500 text-white font-semibold'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Campaigns & Rewards Module */}
+        <div className="pt-0.5">
+          <button
+            type="button"
+            aria-expanded={campaignExpanded}
+            onClick={() => setCampaignExpanded((v) => !v)}
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab.startsWith('camp_')
+                ? 'text-orange-700 bg-orange-50/60'
+                : 'text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Flame className="w-4 h-4" />
+              <span className="truncate">Campaigns &amp; Rewards</span>
+            </span>
+            {campaignExpanded ? (
+              <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+            )}
+          </button>
+
+          {campaignExpanded && (
+            <div className="mt-0.5 ml-4 pl-3 border-l border-slate-200 space-y-0.5">
+              {MERCHANT_CAMPAIGN_SUBITEMS.map((sub) => {
                 const isActive = activeTab === sub.id;
                 return (
                   <button
@@ -338,6 +403,13 @@ export const MerchantShell: React.FC = () => {
             <MerchantLoyaltyPrototype
               merchant={merchant}
               section={activeTab as MerchantLoyaltySection}
+              onNavigate={handleNavigate}
+            />
+          )}
+
+          {activeTab.startsWith('camp_') && (
+            <MerchantCampaignModules
+              section={activeTab as MerchantCampaignSectionId}
               onNavigate={handleNavigate}
             />
           )}

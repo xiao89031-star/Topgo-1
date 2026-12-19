@@ -23,6 +23,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
+import { useCampaignRewards } from '../../context/CampaignRewardsContext';
 import { useLoyaltyPrototype } from '../../context/LoyaltyPrototypeContext';
 import { useTopGo } from '../../context/TopGoContext';
 import { useVisualHomepageBuilder } from '../../context/VisualHomepageBuilderContext';
@@ -48,6 +49,11 @@ export const UserHome: React.FC<{
   onOpenDeal: (dealId: string) => void;
   onOpenCommunity: () => void;
   onOpenLoyaltySection?: (subView: 'checkin' | 'rewards' | 'points_history' | 'my_rewards') => void;
+  onOpenCampaign?: (campaignId: string) => void;
+  onOpenBoostCampaign?: (campaignId: string) => void;
+  onOpenCampaignProfileSection?: (
+    subView: 'earn_scores' | 'invite_friends' | 'my_campaigns' | 'my_scores' | 'my_comments' | 'campaign_rewards'
+  ) => void;
 }> = ({
   onOpenAskAi,
   onOpenLocation,
@@ -59,6 +65,9 @@ export const UserHome: React.FC<{
   onOpenDeal,
   onOpenCommunity,
   onOpenLoyaltySection,
+  onOpenCampaign,
+  onOpenBoostCampaign,
+  onOpenCampaignProfileSection,
 }) => {
   const {
     state,
@@ -70,6 +79,24 @@ export const UserHome: React.FC<{
   } = useTopGo();
   const { pointsSettings, earningMethods, activeLoyaltyUser } = useLoyaltyPrototype();
   const { publishedComponents, resolveComponentItems } = useVisualHomepageBuilder();
+  const {
+    campaigns,
+    currentUser: campaignUser,
+    scoreRules,
+    cooldownSecondsLeft,
+    coupons,
+    getUserParticipation,
+    getCampaignLeaderboard,
+    joinCampaign,
+  } = useCampaignRewards();
+
+  const liveCampaigns = useMemo(
+    () => campaigns.filter((c) => c.status === 'active'),
+    [campaigns]
+  );
+  const myAvailableCampaignCoupons = coupons.filter(
+    (c) => c.userId === campaignUser.id && c.status === 'available'
+  ).length;
 
   const dailyCheckinPts =
     earningMethods.find((m) => m.methodKey === 'daily_checkin')?.pointsAmount ?? 5;
@@ -1099,6 +1126,150 @@ export const UserHome: React.FC<{
             </button>
           </div>
         </div>
+      )}
+
+      {/* Win Free Campaigns — Connected Three-System Campaign Hub */}
+      {liveCampaigns.length > 0 && (
+        <section className="space-y-3">
+          <div className="rounded-2xl bg-gradient-to-br from-emerald-700 to-green-800 text-white p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-semibold text-emerald-100">
+                  Campaign Score Wallet
+                </p>
+                <p className="font-display font-extrabold text-xl tabular-nums">
+                  {campaignUser.availableScore.toLocaleString()} Score
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onOpenCampaignProfileSection?.('earn_scores')}
+                  className="px-2.5 py-1.5 rounded-xl bg-white text-emerald-800 text-[11px] font-bold cursor-pointer tabular-nums"
+                >
+                  {cooldownSecondsLeft === 0
+                    ? `Claim +${scoreRules.hourlyClaim.amount}`
+                    : `Earn Scores`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenCampaignProfileSection?.('campaign_rewards')}
+                  className="px-2.5 py-1.5 rounded-xl bg-white/15 border border-white/25 text-white text-[11px] font-bold cursor-pointer tabular-nums"
+                >
+                  Rewards ({myAvailableCampaignCoupons})
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => onOpenCampaignProfileSection?.('invite_friends')}
+                className="py-1.5 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold truncate cursor-pointer"
+              >
+                Invite +{scoreRules.invitation.amount}
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenCampaignProfileSection?.('my_campaigns')}
+                className="py-1.5 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold truncate cursor-pointer"
+              >
+                My Campaigns
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenCampaignProfileSection?.('my_scores')}
+                className="py-1.5 px-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold truncate cursor-pointer"
+              >
+                My Scores
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <h2 className="font-display font-bold text-base text-slate-900 flex items-center gap-1.5">
+              <Gift className="w-4 h-4 text-green-600" />
+              <span>Win Free Campaigns</span>
+            </h2>
+            <button
+              type="button"
+              onClick={() => onOpenCampaignProfileSection?.('my_campaigns')}
+              className="text-xs font-semibold text-green-700 cursor-pointer"
+            >
+              My Joined
+            </button>
+          </div>
+
+          <div className="flex gap-3 overflow-x-auto no-scrollbar snap-x pb-1">
+            {liveCampaigns.map((camp) => {
+              const joined = getUserParticipation(camp.id);
+              const lb = getCampaignLeaderboard(camp.id);
+              const myRank = lb.find((e) => e.userId === campaignUser.id)?.rank;
+
+              return (
+                <div
+                  key={camp.id}
+                  className="w-64 shrink-0 snap-start rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-xs flex flex-col"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenCampaign?.(camp.id)}
+                    className="relative h-28 bg-slate-100 block w-full cursor-pointer"
+                  >
+                    <SafeImage src={camp.coverImage} alt={camp.title} />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-green-600 text-white text-[10px] font-bold">
+                      {camp.category}
+                    </span>
+                    <span className="absolute bottom-2 left-2.5 right-2.5 text-left text-white font-display font-bold text-xs line-clamp-1">
+                      {camp.title}
+                    </span>
+                  </button>
+
+                  <div className="p-3 space-y-2 flex-1 flex flex-col justify-between text-xs">
+                    <div>
+                      <p className="text-[11px] font-semibold text-slate-500 truncate">
+                        {camp.merchantName}
+                      </p>
+                      <p className="text-[11px] text-slate-700 mt-0.5 tabular-nums">
+                        {joined
+                          ? `Joined · Rank #${myRank ?? '-'} · ${joined.scoreInvested} Score`
+                          : `${camp.prizeTiers.length} reward tiers · ${camp.entryScoreCost} Score entry`}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onOpenCampaign?.(camp.id)}
+                        className="flex-1 py-2 rounded-xl border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      >
+                        Details
+                      </button>
+                      {joined ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenBoostCampaign?.(camp.id)}
+                          className="flex-1 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Boost Rank
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => joinCampaign(camp.id)}
+                          className="flex-1 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Get Free
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* Visual Homepage Builder Published Sections (Live Synced) */}

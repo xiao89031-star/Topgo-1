@@ -18,6 +18,11 @@ import { TopGoLogo } from '../shared/TopGoBrand';
 import { AskAiDrawer } from './AskAiDrawer';
 import { LocationSelectorModal } from './LocationSelectorModal';
 import { UserBookings } from './UserBookings';
+import {
+  UserBoostRankSheet,
+  UserCampaignDetailView,
+  UserCampaignLeaderboardView,
+} from './UserCampaignFlows';
 import { UserCommunity } from './UserCommunity';
 import { UserDeals } from './UserDeals';
 import { UserExplore } from './UserExplore';
@@ -34,7 +39,9 @@ export type UserRoute =
   | 'profile'
   | 'shop'
   | 'product'
-  | 'bookings';
+  | 'bookings'
+  | 'campaign'
+  | 'campaign_leaderboard';
 
 const DEFAULT_EXPLORE_FILTERS: ExploreFilterState = {
   search: '',
@@ -72,6 +79,8 @@ export const UserShell: React.FC = () => {
   const [nearbyInitialMode, setNearbyInitialMode] = useState<'shops' | 'products'>('shops');
   const [nearbyInitialView, setNearbyInitialView] = useState<'list' | 'map'>('list');
   const [profileInitialSubView, setProfileInitialSubView] = useState<string>('overview');
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string>('camp_coffee_week');
+  const [boostCampaignId, setBoostCampaignId] = useState<string | null>(null);
 
   const [askAiOpen, setAskAiOpen] = useState(false);
   const [locationModalOpen, setLocationModalOpen] = useState(false);
@@ -166,9 +175,16 @@ export const UserShell: React.FC = () => {
     { id: 'profile', label: t(language, 'profile'), icon: <UserIcon className="w-5 h-5" /> },
   ];
 
+  const openCampaign = (campaignId: string) => {
+    setSelectedCampaignId(campaignId);
+    setRoute('campaign');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const isNavActive = (id: string) => {
     if (route === id) return true;
     if (route === 'bookings' && id === 'profile') return true;
+    if ((route === 'campaign' || route === 'campaign_leaderboard') && id === 'home') return true;
     if ((route === 'shop' || route === 'product') && id === 'nearby') return true;
     return false;
   };
@@ -284,6 +300,9 @@ export const UserShell: React.FC = () => {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               onOpenLoyaltySection={openProfileSection}
+              onOpenCampaign={openCampaign}
+              onOpenBoostCampaign={(id) => setBoostCampaignId(id)}
+              onOpenCampaignProfileSection={(sub) => openProfileSection(sub)}
             />
           )}
 
@@ -339,6 +358,28 @@ export const UserShell: React.FC = () => {
             />
           )}
 
+          {route === 'campaign' && (
+            <UserCampaignDetailView
+              campaignId={selectedCampaignId}
+              onBack={() => setRoute('home')}
+              onOpenLeaderboard={(id) => {
+                setSelectedCampaignId(id);
+                setRoute('campaign_leaderboard');
+              }}
+              onOpenBoost={(id) => setBoostCampaignId(id)}
+              onOpenEarnScores={() => openProfileSection('earn_scores')}
+              onOpenMerchantShop={openShop}
+            />
+          )}
+
+          {route === 'campaign_leaderboard' && (
+            <UserCampaignLeaderboardView
+              campaignId={selectedCampaignId}
+              onBack={() => setRoute('campaign')}
+              onOpenBoost={(id) => setBoostCampaignId(id)}
+            />
+          )}
+
           {route === 'profile' && (
             <UserProfile
               initialSubView={profileInitialSubView}
@@ -347,6 +388,8 @@ export const UserShell: React.FC = () => {
               onOpenWallet={openWallet}
               onOpenCommunity={() => setRoute('community')}
               onExploreShops={() => setRoute('nearby')}
+              onOpenCampaign={openCampaign}
+              onOpenBoostCampaign={(id) => setBoostCampaignId(id)}
             />
           )}
         </main>
@@ -505,6 +548,11 @@ export const UserShell: React.FC = () => {
           onSelectMerchant={openShop}
           onSelectProduct={openProduct}
           onOpenDeal={(dealId) => openDeal(dealId)}
+        />
+        <UserBoostRankSheet
+          campaignId={boostCampaignId}
+          onClose={() => setBoostCampaignId(null)}
+          onOpenEarnScores={() => openProfileSection('earn_scores')}
         />
       </div>
     </div>

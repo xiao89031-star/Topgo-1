@@ -28,15 +28,25 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import { useCampaignRewards } from '../../context/CampaignRewardsContext';
 import { useLoyaltyPrototype } from '../../context/LoyaltyPrototypeContext';
 import { useTopGo } from '../../context/TopGoContext';
 import { LANGUAGE_LABELS, t } from '../../logic/i18n';
 import { Language } from '../../types/topgo';
 import { SafeImage, StatusLabel } from '../shared/TopGoBrand';
 import {
+  UserCouponRedemptionView,
+  UserEarnScoresView,
+  UserInviteFriendsView,
+  UserMyCampaignsView,
+  UserMyCommentsView,
+  UserMyRewardsView,
+  UserMyScoresView,
+} from './UserCampaignFlows';
+import {
   UserDailyCheckinView,
   UserEarnPointsView,
-  UserMyRewardsView,
+  UserMyRewardsView as UserLoyaltyMyRewardsView,
   UserPointsHistoryView,
   UserRewardDetailView,
   UserRewardsMarketplaceView,
@@ -56,7 +66,14 @@ type ProfileSubView =
   | 'membership'
   | 'points_history'
   | 'notifications'
-  | 'settings';
+  | 'settings'
+  | 'my_campaigns'
+  | 'my_scores'
+  | 'my_comments'
+  | 'campaign_rewards'
+  | 'coupon_detail'
+  | 'earn_scores'
+  | 'invite_friends';
 
 export const UserProfile: React.FC<{
   initialSubView?: string;
@@ -65,6 +82,8 @@ export const UserProfile: React.FC<{
   onOpenWallet: () => void;
   onOpenCommunity: () => void;
   onExploreShops?: () => void;
+  onOpenCampaign?: (campaignId: string) => void;
+  onOpenBoostCampaign?: (campaignId: string) => void;
 }> = ({
   initialSubView = 'overview',
   onOpenMerchant,
@@ -72,6 +91,8 @@ export const UserProfile: React.FC<{
   onOpenWallet,
   onOpenCommunity,
   onExploreShops,
+  onOpenCampaign,
+  onOpenBoostCampaign,
 }) => {
   const {
     state,
@@ -100,6 +121,16 @@ export const UserProfile: React.FC<{
     getUserMembershipStatus,
   } = useLoyaltyPrototype();
 
+  const {
+    currentUser: campaignUser,
+    participations: campaignParticipations,
+    comments: campaignComments,
+    coupons: campaignCoupons,
+    scoreRules: campaignScoreRules,
+    getUserDailyCommentStats,
+  } = useCampaignRewards();
+
+  const [selectedCouponId, setSelectedCouponId] = useState<string>('');
   const [subView, setSubView] = useState<ProfileSubView>(
     (initialSubView as ProfileSubView) || 'overview'
   );
@@ -272,11 +303,74 @@ export const UserProfile: React.FC<{
 
   if (subView === 'my_rewards') {
     return (
-      <UserMyRewardsView
+      <UserLoyaltyMyRewardsView
         onBack={() => setSubView('overview')}
         onOpenMarketplace={() => setSubView('rewards')}
       />
     );
+  }
+
+  if (subView === 'my_campaigns') {
+    return (
+      <UserMyCampaignsView
+        onBack={() => setSubView('overview')}
+        onOpenCampaign={(id) => onOpenCampaign?.(id)}
+        onOpenBoost={(id) => onOpenBoostCampaign?.(id)}
+      />
+    );
+  }
+
+  if (subView === 'my_scores') {
+    return (
+      <UserMyScoresView
+        onBack={() => setSubView('overview')}
+        onOpenEarnScores={() => setSubView('earn_scores')}
+      />
+    );
+  }
+
+  if (subView === 'my_comments') {
+    return (
+      <UserMyCommentsView
+        onBack={() => setSubView('overview')}
+        onOpenCampaign={(id) => onOpenCampaign?.(id)}
+      />
+    );
+  }
+
+  if (subView === 'campaign_rewards') {
+    return (
+      <UserMyRewardsView
+        onBack={() => setSubView('overview')}
+        onOpenCoupon={(couponId) => {
+          setSelectedCouponId(couponId);
+          setSubView('coupon_detail');
+        }}
+      />
+    );
+  }
+
+  if (subView === 'coupon_detail') {
+    return (
+      <UserCouponRedemptionView
+        couponId={selectedCouponId}
+        onBack={() => setSubView('campaign_rewards')}
+      />
+    );
+  }
+
+  if (subView === 'earn_scores') {
+    return (
+      <UserEarnScoresView
+        onBack={() => setSubView('overview')}
+        onOpenInvite={() => setSubView('invite_friends')}
+        onBrowseCampaigns={() => setSubView('my_campaigns')}
+      />
+    );
+  }
+
+  if (subView === 'invite_friends') {
+    return <UserInviteFriendsView onBack={() => setSubView('overview')} />;
   }
 
   if (subView === 'invite') {
@@ -1019,6 +1113,49 @@ export const UserProfile: React.FC<{
             </div>
           ))}
         </div>
+      </div>
+
+      {/* Group 0: Campaigns & Rewards Hub */}
+      <div className="rounded-2xl bg-white border border-emerald-200 overflow-hidden divide-y divide-slate-100">
+        <p className="px-4 py-2 text-[11px] font-bold uppercase tracking-wide text-emerald-700 bg-emerald-50/80">
+          Campaigns &amp; Rewards
+        </p>
+        {menuRow(
+          <Gift className="w-4 h-4" />,
+          'My Campaigns',
+          `${campaignParticipations.filter((p) => p.userId === campaignUser.id).length} joined`,
+          () => setSubView('my_campaigns')
+        )}
+        {menuRow(
+          <Coins className="w-4 h-4" />,
+          'My Scores',
+          `${campaignUser.availableScore.toLocaleString()} Score`,
+          () => setSubView('my_scores')
+        )}
+        {menuRow(
+          <MessageSquare className="w-4 h-4" />,
+          'My Comments',
+          `${campaignComments.filter((c) => c.userId === campaignUser.id).length} · ${getUserDailyCommentStats().todayRewardedComments}/${getUserDailyCommentStats().dailyLimitN} today`,
+          () => setSubView('my_comments')
+        )}
+        {menuRow(
+          <Ticket className="w-4 h-4" />,
+          'My Rewards & Coupons',
+          `${campaignCoupons.filter((c) => c.userId === campaignUser.id && c.status === 'available').length} available`,
+          () => setSubView('campaign_rewards')
+        )}
+        {menuRow(
+          <TrendingUp className="w-4 h-4" />,
+          'Earn Scores',
+          `Hourly +${campaignScoreRules.hourlyClaim.amount}`,
+          () => setSubView('earn_scores')
+        )}
+        {menuRow(
+          <Share2 className="w-4 h-4" />,
+          'Invite Friends',
+          `+${campaignScoreRules.invitation.amount} Score`,
+          () => setSubView('invite_friends')
+        )}
       </div>
 
       {/* Group 1: Loyalty & Rewards */}

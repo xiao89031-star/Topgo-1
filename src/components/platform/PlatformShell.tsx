@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   DollarSign,
+  Flame,
   Layers,
   LayoutDashboard,
   LayoutTemplate,
@@ -70,6 +71,10 @@ import { PlatformPublishingHistory } from './PlatformPublishingHistory';
 import { PlatformReportManagement } from './PlatformReportManagement';
 import { PlatformSectionLibrary } from './PlatformSectionLibrary';
 import { PlatformShopConfig } from './PlatformShopConfig';
+import {
+  PlatformCampaignModules,
+  PlatformCampaignSectionId,
+} from '../campaign-platform/PlatformCampaignModules';
 
 interface NavGroup {
   id: string;
@@ -97,6 +102,19 @@ const SIDEBAR_GROUPS: NavGroup[] = [
       { id: 'loyalty_redemptions', label: 'Redemption Management' },
       { id: 'loyalty_settlement', label: 'Merchant Settlement' },
       { id: 'loyalty_reports', label: 'Points Reports' },
+    ],
+  },
+  {
+    id: 'campaign_rewards',
+    label: 'Campaign & Rewards',
+    icon: <Flame className="w-4 h-4" />,
+    children: [
+      { id: 'campaign_dashboard', label: 'Dashboard' },
+      { id: 'campaign_merchants', label: 'Merchant Approval' },
+      { id: 'campaign_campaigns', label: 'Campaign Review' },
+      { id: 'campaign_score_settings', label: 'Score Settings' },
+      { id: 'campaign_reward_settings', label: 'Reward Settings' },
+      { id: 'campaign_reports', label: 'Reports & Analytics' },
     ],
   },
   {
@@ -252,6 +270,7 @@ export const PlatformShell: React.FC = () => {
   const [phase4DeepLinkId, setPhase4DeepLinkId] = useState<string | undefined>(undefined);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     loyalty_rewards: true,
+    campaign_rewards: true,
     platform_configuration: true,
     product_catalog: true,
     business_rules: true,
@@ -491,6 +510,13 @@ export const PlatformShell: React.FC = () => {
           {activeSection.startsWith('loyalty_') && (
             <PlatformLoyaltyPrototype
               section={activeSection as PlatformLoyaltySection}
+              onNavigate={navigateTo}
+            />
+          )}
+
+          {activeSection.startsWith('campaign_') && (
+            <PlatformCampaignModules
+              section={activeSection as PlatformCampaignSectionId}
               onNavigate={navigateTo}
             />
           )}
