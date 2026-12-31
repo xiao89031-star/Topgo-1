@@ -13,35 +13,15 @@ import {
 import { useCampaignRewards } from '../../context/CampaignRewardsContext';
 import { useLoyaltyPrototype } from '../../context/LoyaltyPrototypeContext';
 import { SafeImage } from '../shared/TopGoBrand';
+import {
+  CouponDetailRecord,
+  CouponDetailView,
+  UnifiedCouponStatus,
+} from './CouponDetailView';
 
-type UnifiedCouponStatus = 'Available' | 'Redeemed' | 'Expired' | 'Revoked';
 type CouponCampaignType = 'Rank' | 'Points Redemption';
 type CouponTabKey = 'all' | 'Available' | 'Redeemed' | 'Expired' | 'Revoked';
-
-interface UnifiedCouponRow {
-  id: string;
-  source: 'rank' | 'loyalty';
-  sourceId: string;
-  code: string;
-  customerName: string;
-  campaignTitle: string;
-  merchantId: string;
-  merchantName: string;
-  branchOrLocation: string;
-  image: string;
-  campaignType: CouponCampaignType;
-  rewardSubtypeLabel: string;
-  paymentAmount: number;
-  paymentSubLabel: string;
-  originalPrice: number;
-  pointsLabel: string;
-  issuedDate: string;
-  expiryDate: string;
-  redeemedAt?: string;
-  status: UnifiedCouponStatus;
-  revokedReason?: string;
-  revokedAt?: string;
-}
+type UnifiedCouponRow = CouponDetailRecord;
 
 function formatExpiryDisplay(iso: string): string {
   const clean = iso.slice(0, 10);
@@ -68,7 +48,12 @@ function CouponStatusBadge({ status }: { status: UnifiedCouponStatus }) {
 }
 
 export const CouponManagementPage: React.FC = () => {
-  const { coupons: rankCoupons, participations, redeemCouponCode } = useCampaignRewards();
+  const {
+    campaigns,
+    coupons: rankCoupons,
+    participations,
+    redeemCouponCode,
+  } = useCampaignRewards();
   const { vouchers, rewards, confirmVoucherRedemption } = useLoyaltyPrototype();
 
   const [activeTab, setActiveTab] = useState<CouponTabKey>('all');
@@ -82,12 +67,13 @@ export const CouponManagementPage: React.FC = () => {
   const [revokedMap, setRevokedMap] = useState<
     Record<string, { reason: string; revokedAt: string }>
   >({});
-  const [viewingCoupon, setViewingCoupon] = useState<UnifiedCouponRow | null>(null);
+  const [viewingCouponId, setViewingCouponId] = useState<string | null>(null);
   const [revokingCoupon, setRevokingCoupon] = useState<UnifiedCouponRow | null>(null);
   const [revokeReason, setRevokeReason] = useState('');
   const [notice, setNotice] = useState('');
 
   const allCoupons = useMemo<UnifiedCouponRow[]>(() => {
+    const campaignById = new Map(campaigns.map((camp) => [camp.id, camp]));
     const rewardById = new Map(rewards.map((r) => [r.id, r]));
 
     const rankRows: UnifiedCouponRow[] = rankCoupons.map((c) => {
@@ -101,6 +87,7 @@ export const CouponManagementPage: React.FC = () => {
           : 'Available';
       const status: UnifiedCouponStatus = revoked ? 'Revoked' : baseStatus;
 
+      const linkedCampaign = campaignById.get(c.campaignId);
       const participant = participations.find(
         (p) => p.campaignId === c.campaignId && p.userId === c.userId
       );
@@ -109,6 +96,7 @@ export const CouponManagementPage: React.FC = () => {
       let originalPrice = 16;
       let paymentAmount = 0;
       let paymentSubLabel = 'Free ($16.00)';
+      let rewardValueLabel = `100% Free ($${originalPrice.toFixed(2)})`;
 
       if (c.rewardType === 'Percentage Discount') {
         const pct = c.discountPercentage ?? 30;
@@ -116,13 +104,13 @@ export const CouponManagementPage: React.FC = () => {
         originalPrice = 12;
         paymentAmount = Number((originalPrice * (1 - pct / 100)).toFixed(2));
         paymentSubLabel = `Orig $${originalPrice.toFixed(2)} · -${pct}%`;
+        rewardValueLabel = `${pct}% OFF ($${originalPrice.toFixed(2)} orig.)`;
       } else if (c.rewardType === 'Fixed Voucher') {
-        const pct = c.discountPercentage ?? 20;
         rewardSubtypeLabel = 'Voucher';
         originalPrice = 24;
         paymentAmount = Math.max(0, Number((originalPrice - 12).toFixed(2)));
         paymentSubLabel = `Orig $${originalPrice.toFixed(2)} · -$12.00`;
-        void pct;
+        rewardValueLabel = `$12.00 OFF ($${originalPrice.toFixed(2)} orig.)`;
       }
 
       return {
@@ -130,12 +118,21 @@ export const CouponManagementPage: React.FC = () => {
         source: 'rank',
         sourceId: c.id,
         code: c.code,
+        customerId: c.userId,
         customerName: c.userName,
-        campaignTitle: c.campaignTitle,
+        campaignId: c.campaignId,
+        campaignTitle: linkedCampaign?.title ?? c.campaignTitle,
+        rewardName: c.prizeName,
+        rewardTypeLabel: c.rewardType,
+        rewardValueLabel,
+        pointsUsed: undefined,
         merchantId: c.merchantId,
         merchantName: c.merchantName,
         branchOrLocation: c.storeLocation,
         image: c.prizeImage,
+        activityType: 'Rank Campaign',
+        campaignStartDate: linkedCampaign?.startDate,
+        campaignEndDate: linkedCampaign?.endDate,
         campaignType: 'Rank',
         rewardSubtypeLabel,
         paymentAmount,
@@ -145,9 +142,11 @@ export const CouponManagementPage: React.FC = () => {
         issuedDate: c.issuedAt.slice(0, 10),
         expiryDate: c.expiresAt.slice(0, 10),
         redeemedAt: c.redeemedAt,
+        redeemedByStaff: c.redeemedByStaff,
         status,
         revokedReason: revoked?.reason,
         revokedAt: revoked?.revokedAt,
+        rawRankCoupon: c,
       };
     });
 
@@ -163,12 +162,21 @@ export const CouponManagementPage: React.FC = () => {
         source: 'loyalty',
         sourceId: v.id,
         code: v.voucherCode,
+        customerId: v.userId,
         customerName: v.userName,
-        campaignTitle: v.rewardName,
+        campaignId: v.rewardId,
+        campaignTitle: linkedReward?.name ?? v.rewardName,
+        rewardName: v.rewardName,
+        rewardTypeLabel: 'Points Redemption Voucher',
+        rewardValueLabel: orig > 0 ? `100% Free ($${orig.toFixed(2)})` : 'Free Reward',
+        pointsUsed: v.pointsUsed,
         merchantId: v.merchantId,
         merchantName: v.merchantName,
         branchOrLocation: v.applicableBranch,
         image: linkedReward?.image ?? '',
+        activityType: 'Points Redemption Campaign',
+        campaignStartDate: linkedReward?.validFrom,
+        campaignEndDate: linkedReward?.validUntil,
         campaignType: 'Points Redemption',
         rewardSubtypeLabel: 'Free',
         paymentAmount: 0,
@@ -178,6 +186,7 @@ export const CouponManagementPage: React.FC = () => {
         issuedDate: v.redemptionDate.slice(0, 10),
         expiryDate: v.expirationDate.slice(0, 10),
         redeemedAt: v.redeemedAt,
+        redeemedByStaff: v.redeemedBranch ? `${v.merchantName} (${v.redeemedBranch})` : undefined,
         status,
         revokedReason: revoked?.reason,
         revokedAt: revoked?.revokedAt,
@@ -187,7 +196,7 @@ export const CouponManagementPage: React.FC = () => {
     return [...rankRows, ...loyaltyRows].sort((a, b) =>
       b.issuedDate.localeCompare(a.issuedDate)
     );
-  }, [rankCoupons, participations, vouchers, rewards, revokedMap]);
+  }, [campaigns, rankCoupons, participations, vouchers, rewards, revokedMap]);
 
   const merchantOptions = useMemo(
     () => Array.from(new Set(allCoupons.map((c) => c.merchantName))).sort(),
@@ -226,6 +235,11 @@ export const CouponManagementPage: React.FC = () => {
     });
   }, [allCoupons, activeTab, merchantFilter, campaignFilter, typeFilter, dateFrom, dateTo, search]);
 
+  const viewingCoupon = useMemo(
+    () => (viewingCouponId ? allCoupons.find((c) => c.id === viewingCouponId) ?? null : null),
+    [allCoupons, viewingCouponId]
+  );
+
   const handleMarkRedeemed = (row: UnifiedCouponRow) => {
     if (row.source === 'loyalty') {
       const res = confirmVoucherRedemption(row.sourceId, row.merchantId, row.branchOrLocation);
@@ -238,7 +252,6 @@ export const CouponManagementPage: React.FC = () => {
       const res = redeemCouponCode(row.code, 'Platform Admin');
       setNotice(res.message);
     }
-    setViewingCoupon(null);
   };
 
   const handleConfirmRevoke = () => {
@@ -254,7 +267,6 @@ export const CouponManagementPage: React.FC = () => {
     setNotice(`Coupon ${revokingCoupon.code} has been revoked.`);
     setRevokingCoupon(null);
     setRevokeReason('');
-    setViewingCoupon(null);
   };
 
   const kpiCards = [
@@ -303,6 +315,101 @@ export const CouponManagementPage: React.FC = () => {
     { id: 'Expired', label: 'Expired Coupons', count: counts.expired },
     { id: 'Revoked', label: 'Revoked Coupons', count: counts.revoked },
   ];
+
+  const revokeModal = revokingCoupon && (
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+      onClick={() => setRevokingCoupon(null)}
+    >
+      <div
+        className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h2 className="font-display font-bold text-slate-900 text-base">
+            Revoke Coupon
+          </h2>
+          <button
+            type="button"
+            onClick={() => setRevokingCoupon(null)}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-6 space-y-4 text-xs">
+          <p className="text-slate-600">
+            Revoke coupon{' '}
+            <span className="font-mono font-bold text-slate-900">
+              {revokingCoupon.code}
+            </span>{' '}
+            for{' '}
+            <span className="font-semibold text-slate-900">
+              {revokingCoupon.customerName}
+            </span>
+            ?
+          </p>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1.5">
+              Reason (optional)
+            </label>
+            <textarea
+              rows={3}
+              value={revokeReason}
+              onChange={(e) => setRevokeReason(e.target.value)}
+              placeholder="Enter revocation reason..."
+              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-orange-400"
+            />
+          </div>
+        </div>
+        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/70 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setRevokingCoupon(null)}
+            className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirmRevoke}
+            className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            Confirm Revoke
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (viewingCoupon) {
+    return (
+      <>
+        {notice && (
+          <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-3">
+            <span>{notice}</span>
+            <button
+              type="button"
+              onClick={() => setNotice('')}
+              className="text-emerald-700 hover:text-emerald-900 font-semibold cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        <CouponDetailView
+          coupon={viewingCoupon}
+          onBack={() => setViewingCouponId(null)}
+          onMarkRedeemed={handleMarkRedeemed}
+          onRevokeClick={(c) => {
+            setRevokingCoupon(c);
+            setRevokeReason('');
+          }}
+        />
+        {revokeModal}
+      </>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -543,7 +650,7 @@ export const CouponManagementPage: React.FC = () => {
                       <div className="inline-flex items-center justify-end gap-1">
                         <button
                           type="button"
-                          onClick={() => setViewingCoupon(row)}
+                          onClick={() => setViewingCouponId(row.id)}
                           title="View coupon details"
                           className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
                         >
@@ -572,220 +679,7 @@ export const CouponManagementPage: React.FC = () => {
         </div>
       </div>
 
-      {/* View Detail Modal */}
-      {viewingCoupon && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
-          onClick={() => setViewingCoupon(null)}
-        >
-          <div
-            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <h2 className="font-display font-bold text-slate-900 text-base">
-                  Coupon Details
-                </h2>
-                <p className="font-mono text-xs text-slate-500 mt-0.5">
-                  {viewingCoupon.code}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setViewingCoupon(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4 text-xs">
-              <div className="flex items-center gap-3.5 pb-4 border-b border-slate-100">
-                <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
-                  {viewingCoupon.image ? (
-                    <SafeImage
-                      src={viewingCoupon.image}
-                      alt={viewingCoupon.campaignTitle}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-slate-400">
-                      <Ticket className="w-5 h-5" />
-                    </div>
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="font-display font-bold text-slate-900 text-sm">
-                    {viewingCoupon.campaignTitle}
-                  </p>
-                  <p className="text-slate-500 mt-0.5">
-                    {viewingCoupon.merchantName} · {viewingCoupon.branchOrLocation}
-                  </p>
-                  <div className="mt-2">
-                    <CouponStatusBadge status={viewingCoupon.status} />
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3.5">
-                <div>
-                  <span className="text-slate-400 block">Customer</span>
-                  <p className="font-semibold text-slate-900 mt-0.5">
-                    {viewingCoupon.customerName}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400 block">Campaign Type</span>
-                  <p className="font-semibold text-slate-900 mt-0.5">
-                    {viewingCoupon.rewardSubtypeLabel}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {viewingCoupon.campaignType}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400 block">Customer Payment</span>
-                  <p className="font-mono font-bold text-slate-900 mt-0.5 tabular-nums">
-                    ${viewingCoupon.paymentAmount.toFixed(2)}{' '}
-                    <span className="font-sans font-normal text-slate-500">
-                      ({viewingCoupon.paymentSubLabel})
-                    </span>
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400 block">Points</span>
-                  <p className="font-mono font-bold text-orange-600 mt-0.5 tabular-nums">
-                    {viewingCoupon.pointsLabel}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400 block">Issued Date</span>
-                  <p className="font-mono text-slate-700 mt-0.5 tabular-nums">
-                    {formatExpiryDisplay(viewingCoupon.issuedDate)}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400 block">Expiry Date</span>
-                  <p className="font-mono text-slate-700 mt-0.5 tabular-nums">
-                    {formatExpiryDisplay(viewingCoupon.expiryDate)}
-                  </p>
-                </div>
-              </div>
-
-              {viewingCoupon.redeemedAt && (
-                <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-emerald-800">
-                  Redeemed on <span className="font-mono font-semibold">{viewingCoupon.redeemedAt}</span>
-                </div>
-              )}
-
-              {viewingCoupon.status === 'Revoked' && (
-                <div className="rounded-lg bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-slate-700">
-                  <p className="font-semibold text-slate-900">Revoked</p>
-                  <p className="text-slate-500 mt-0.5">
-                    {viewingCoupon.revokedReason} ({viewingCoupon.revokedAt})
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/70 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setViewingCoupon(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                Close
-              </button>
-              {(viewingCoupon.status === 'Available' ||
-                viewingCoupon.status === 'Expired') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRevokingCoupon(viewingCoupon);
-                    setRevokeReason('');
-                  }}
-                  className="px-4 py-2 rounded-lg border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
-                >
-                  Revoke Coupon
-                </button>
-              )}
-              {viewingCoupon.status === 'Available' && (
-                <button
-                  type="button"
-                  onClick={() => handleMarkRedeemed(viewingCoupon)}
-                  className="px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold cursor-pointer"
-                >
-                  Mark Redeemed
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Revoke Confirmation Modal */}
-      {revokingCoupon && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
-          onClick={() => setRevokingCoupon(null)}
-        >
-          <div
-            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="font-display font-bold text-slate-900 text-base">
-                Revoke Coupon
-              </h2>
-              <button
-                type="button"
-                onClick={() => setRevokingCoupon(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-6 space-y-4 text-xs">
-              <p className="text-slate-600">
-                Revoke coupon{' '}
-                <span className="font-mono font-bold text-slate-900">
-                  {revokingCoupon.code}
-                </span>{' '}
-                for <span className="font-semibold text-slate-900">{revokingCoupon.customerName}</span>?
-              </p>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
-                  Reason (optional)
-                </label>
-                <textarea
-                  rows={3}
-                  value={revokeReason}
-                  onChange={(e) => setRevokeReason(e.target.value)}
-                  placeholder="Enter revocation reason..."
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-orange-400"
-                />
-              </div>
-            </div>
-            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/70 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setRevokingCoupon(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmRevoke}
-                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
-              >
-                Confirm Revoke
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {revokeModal}
     </div>
   );
 };

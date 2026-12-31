@@ -1,18 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
   Archive,
-  Calendar,
-  CheckCircle2,
   Clock,
   FileText,
-  Mail,
-  MapPin,
   PauseCircle,
-  Phone,
   Radio,
   Search,
-  Store,
-  X,
   XCircle,
 } from 'lucide-react';
 import { useCampaignRewards } from '../../context/CampaignRewardsContext';
@@ -20,38 +13,19 @@ import {
   LoyaltyReward,
   useLoyaltyPrototype,
 } from '../../context/LoyaltyPrototypeContext';
-import { useTopGo } from '../../context/TopGoContext';
 import { Campaign } from '../../types/campaignRewards';
 import { SafeImage } from '../shared/TopGoBrand';
+import {
+  ActivityTypeBadge,
+  CampaignDetailRow,
+  CampaignDetailView,
+  UnifiedCampaignStatus,
+} from './CampaignDetailView';
 
 type CampaignTypeFilter = 'all' | 'Rank' | 'Points Redemption';
 type TabKey = 'all' | 'pending' | 'published' | 'completed';
-type UnifiedStatus =
-  | 'Live'
-  | 'Pending Review'
-  | 'Completed'
-  | 'Draft'
-  | 'Rejected'
-  | 'Paused';
-
-interface UnifiedCampaignRow {
-  id: string;
-  sourceId: string;
-  merchantId: string;
-  type: 'Rank' | 'Points Redemption';
-  title: string;
-  priceLabel: string;
-  image: string;
-  merchantName: string;
-  category: string;
-  startDate: string;
-  endDate: string;
-  rewardsLabel: string;
-  participants: number;
-  status: UnifiedStatus;
-  rawCampaign?: Campaign;
-  rawReward?: LoyaltyReward;
-}
+type UnifiedStatus = UnifiedCampaignStatus;
+type UnifiedCampaignRow = CampaignDetailRow;
 
 function mapRankStatus(status: Campaign['status']): UnifiedStatus {
   switch (status) {
@@ -135,13 +109,11 @@ function StatusCell({ status }: { status: UnifiedStatus }) {
 export const AllCampaignsPage: React.FC = () => {
   const {
     campaigns,
-    merchants: campaignMerchants,
     participations,
     approveCampaign,
     rejectCampaign,
   } = useCampaignRewards();
   const { rewards, vouchers, moderateReward } = useLoyaltyPrototype();
-  const { state: topGoState } = useTopGo();
 
   const [activeTab, setActiveTab] = useState<TabKey>('all');
   const [search, setSearch] = useState('');
@@ -149,9 +121,7 @@ export const AllCampaignsPage: React.FC = () => {
   const [merchantFilter, setMerchantFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | UnifiedStatus>('all');
 
-  const [selectedRow, setSelectedRow] = useState<UnifiedCampaignRow | null>(null);
-  const [rejecting, setRejecting] = useState(false);
-  const [rejectReason, setRejectReason] = useState('');
+  const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
 
   const allRows = useMemo<UnifiedCampaignRow[]>(() => {
     const rankRows: UnifiedCampaignRow[] = campaigns.map((camp) => {
@@ -257,10 +227,13 @@ export const AllCampaignsPage: React.FC = () => {
     });
   }, [allRows, activeTab, search, typeFilter, merchantFilter, statusFilter]);
 
-  const handleCloseModal = () => {
-    setSelectedRow(null);
-    setRejecting(false);
-    setRejectReason('');
+  const selectedRow = useMemo(
+    () => (selectedRowId ? allRows.find((r) => r.id === selectedRowId) ?? null : null),
+    [allRows, selectedRowId]
+  );
+
+  const handleCloseDetail = () => {
+    setSelectedRowId(null);
   };
 
   const handleApprove = (row: UnifiedCampaignRow) => {
@@ -269,20 +242,26 @@ export const AllCampaignsPage: React.FC = () => {
     } else {
       moderateReward(row.sourceId, 'approve', 'Approved from Campaign Management');
     }
-    handleCloseModal();
   };
 
-  const handleConfirmReject = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedRow) return;
-    const reason = rejectReason.trim() || 'Needs revision before publishing.';
-    if (selectedRow.type === 'Rank') {
-      rejectCampaign(selectedRow.sourceId, reason);
+  const handleReject = (row: UnifiedCampaignRow, reason: string) => {
+    if (row.type === 'Rank') {
+      rejectCampaign(row.sourceId, reason);
     } else {
-      moderateReward(selectedRow.sourceId, 'reject', reason);
+      moderateReward(row.sourceId, 'reject', reason);
     }
-    handleCloseModal();
   };
+
+  if (selectedRow) {
+    return (
+      <CampaignDetailView
+        row={selectedRow}
+        onBack={handleCloseDetail}
+        onApprove={handleApprove}
+        onReject={handleReject}
+      />
+    );
+  }
 
   const tabs: { key: TabKey; label: string; count: number }[] = [
     { key: 'all', label: 'All Campaigns', count: tabCounts.all },
@@ -437,15 +416,14 @@ export const AllCampaignsPage: React.FC = () => {
                     </td>
 
                     <td className="py-4 px-4 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                      <ActivityTypeBadge
+                        activityType={
                           row.type === 'Rank'
-                            ? 'bg-orange-50 text-orange-700'
-                            : 'bg-emerald-50 text-emerald-700'
-                        }`}
-                      >
-                        {row.type}
-                      </span>
+                            ? 'Rank Campaign'
+                            : 'Points Redemption Campaign'
+                        }
+                        label={row.type}
+                      />
                     </td>
 
                     <td className="py-4 px-4 whitespace-nowrap">
@@ -477,11 +455,7 @@ export const AllCampaignsPage: React.FC = () => {
                     <td className="py-4 pl-4 pr-5 whitespace-nowrap text-right">
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedRow(row);
-                          setRejecting(false);
-                          setRejectReason('');
-                        }}
+                        onClick={() => setSelectedRowId(row.id)}
                         className="text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer"
                       >
                         {row.status === 'Pending Review' ? 'Review' : 'View'}
@@ -495,412 +469,6 @@ export const AllCampaignsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Campaign / Reward Detail & Review Modal */}
-      {selectedRow && (() => {
-        const matchedCampMerchant =
-          campaignMerchants.find((m) => m.id === selectedRow.merchantId) ??
-          campaignMerchants.find((m) => m.name === selectedRow.merchantName);
-        const matchedCoreMerchant =
-          topGoState.merchants.find((m) => m.id === selectedRow.merchantId) ??
-          topGoState.merchants.find((m) => m.name === selectedRow.merchantName);
-
-        const storeName =
-          selectedRow.rawCampaign?.shopDetails?.shopName ??
-          matchedCampMerchant?.name ??
-          matchedCoreMerchant?.name ??
-          selectedRow.merchantName;
-        const storeLocation =
-          selectedRow.rawCampaign?.shopDetails?.location ??
-          selectedRow.rawCampaign?.storeLocation ??
-          matchedCampMerchant?.location ??
-          selectedRow.rawReward?.nearestBranch ??
-          matchedCoreMerchant?.address ??
-          '—';
-        const storePhone =
-          selectedRow.rawCampaign?.shopDetails?.contactPhone ??
-          matchedCampMerchant?.contactPhone ??
-          matchedCoreMerchant?.phone ??
-          '—';
-        const storeEmail =
-          matchedCampMerchant?.contactEmail ??
-          matchedCoreMerchant?.email ??
-          '—';
-        const storeCategory =
-          matchedCampMerchant?.category ??
-          selectedRow.category;
-        const storeStatus =
-          matchedCampMerchant?.status ??
-          matchedCoreMerchant?.status ??
-          'active';
-        const storeLogo =
-          matchedCampMerchant?.logoUrl ??
-          matchedCoreMerchant?.photos?.[0]?.url;
-        const storeDescription =
-          selectedRow.rawCampaign?.shopDetails?.branchNotes ??
-          matchedCampMerchant?.description ??
-          matchedCoreMerchant?.description;
-        const applicableBranches = selectedRow.rawReward?.applicableBranches ?? [];
-
-        return (
-          <div
-            className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label={selectedRow.title}
-            onClick={handleCloseModal}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[88vh] overflow-y-auto p-6 space-y-5"
-            >
-              {/* Modal Header */}
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
-                    <SafeImage
-                      src={selectedRow.image}
-                      alt={selectedRow.title}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
-                          selectedRow.type === 'Rank'
-                            ? 'bg-orange-50 text-orange-700'
-                            : 'bg-emerald-50 text-emerald-700'
-                        }`}
-                      >
-                        {selectedRow.type}
-                      </span>
-                      <StatusCell status={selectedRow.status} />
-                    </div>
-                    <h2 className="font-display font-bold text-slate-900 text-base leading-snug">
-                      {selectedRow.title}
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">{storeName}</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCloseModal}
-                  aria-label="Close"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Section 1: Campaign Information */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3.5">
-                <div className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-orange-500" />
-                  <h3 className="font-display font-bold text-slate-900 text-xs uppercase tracking-wide">
-                    Campaign Information
-                  </h3>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-                  <div>
-                    <p className="text-[11px] text-slate-400">Campaign ID</p>
-                    <p className="font-mono font-semibold text-slate-800 mt-0.5">
-                      {selectedRow.sourceId}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] text-slate-400">Category</p>
-                    <p className="font-semibold text-slate-800 mt-0.5">
-                      {selectedRow.category}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] text-slate-400">Participants</p>
-                    <p className="font-semibold text-slate-800 mt-0.5 tabular-nums">
-                      {selectedRow.participants.toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="col-span-2">
-                    <p className="text-[11px] text-slate-400">Campaign Period</p>
-                    <p className="font-mono font-semibold text-slate-800 mt-0.5 tabular-nums">
-                      {selectedRow.startDate} → {selectedRow.endDate}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] text-slate-400">Rewards</p>
-                    <p className="font-semibold text-slate-800 mt-0.5 tabular-nums">
-                      {selectedRow.rewardsLabel}
-                    </p>
-                  </div>
-                  {selectedRow.rawCampaign && (() => {
-                    const rankOriginalPrices: Record<string, number> = {
-                      camp_coffee_week: 16,
-                      camp_mekong_sunset: 48,
-                      camp_bodia_ritual: 38,
-                      camp_brown_newyear: 24,
-                      camp_malis_autumn: 44,
-                    };
-                    const topValue = rankOriginalPrices[selectedRow.rawCampaign.id] ?? 16;
-                    return (
-                      <>
-                        <div>
-                          <p className="text-[11px] text-slate-400">Original Value</p>
-                          <p className="font-mono font-semibold text-slate-800 mt-0.5 tabular-nums">
-                            ${topValue.toFixed(2)}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-[11px] text-slate-400">Entry Score Cost</p>
-                          <p className="font-mono font-semibold text-orange-600 mt-0.5 tabular-nums">
-                            {selectedRow.rawCampaign.entryScoreCost} score
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-[11px] text-slate-400">Created At</p>
-                          <p className="font-mono text-slate-700 mt-0.5">
-                            {selectedRow.rawCampaign.createdAt.slice(0, 10)}
-                          </p>
-                        </div>
-                      </>
-                    );
-                  })()}
-                  {selectedRow.rawReward && (
-                    <>
-                      <div>
-                        <p className="text-[11px] text-slate-400">Required Points</p>
-                        <p className="font-mono font-semibold text-orange-600 mt-0.5 tabular-nums">
-                          {selectedRow.rawReward.requiredPoints} pts
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[11px] text-slate-400">Original Value</p>
-                        <p className="font-mono font-semibold text-slate-800 mt-0.5 tabular-nums">
-                          ${selectedRow.rawReward.originalPrice.toFixed(2)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[11px] text-slate-400">Stock Left</p>
-                        <p className="font-mono font-semibold text-slate-800 mt-0.5 tabular-nums">
-                          {selectedRow.rawReward.availableQuantity} / {selectedRow.rawReward.totalQuantity}
-                        </p>
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {(selectedRow.rawCampaign?.description || selectedRow.rawReward?.description) && (
-                  <p className="text-xs text-slate-600 leading-relaxed pt-2 border-t border-slate-200/80">
-                    {selectedRow.rawCampaign?.description ?? selectedRow.rawReward?.description}
-                  </p>
-                )}
-
-                {selectedRow.rawCampaign && selectedRow.rawCampaign.prizeTiers.length > 0 && (
-                  <div className="pt-2 border-t border-slate-200/80">
-                    <h4 className="text-[11px] font-semibold text-slate-700 mb-2">Prize Tiers</h4>
-                    <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
-                      {selectedRow.rawCampaign.prizeTiers.map((tier) => (
-                        <div
-                          key={tier.id}
-                          className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <p className="font-semibold text-slate-900 truncate">
-                              {tier.prizeName}
-                            </p>
-                            <p className="text-[11px] text-slate-500">
-                              {tier.isRandomReward
-                                ? `Random Draw · ${tier.randomWinnersCount ?? tier.prizeQuantity} winners`
-                                : `Rank ${tier.rankFrom}–${tier.rankTo} · ${tier.prizeQuantity} winners`}
-                            </p>
-                          </div>
-                          <span className="text-[11px] font-medium text-slate-600 shrink-0">
-                            {tier.rewardType}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {selectedRow.rawReward && selectedRow.rawReward.howItWorks.length > 0 && (
-                  <div className="pt-2 border-t border-slate-200/80">
-                    <h4 className="text-[11px] font-semibold text-slate-700 mb-1.5">How It Works</h4>
-                    <ul className="list-disc list-inside space-y-1 text-xs text-slate-600">
-                      {selectedRow.rawReward.howItWorks.map((step, i) => (
-                        <li key={i}>{step}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {selectedRow.rawCampaign?.rejectionReason && (
-                  <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
-                    Rejection reason: {selectedRow.rawCampaign.rejectionReason}
-                  </div>
-                )}
-
-                {selectedRow.rawReward?.reviewNote && (
-                  <div className="p-3 rounded-lg bg-white border border-slate-200 text-xs text-slate-700">
-                    Review note: {selectedRow.rawReward.reviewNote}
-                  </div>
-                )}
-              </div>
-
-              {/* Section 2: Store / Merchant Information */}
-              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Store className="w-4 h-4 text-orange-500" />
-                    <h3 className="font-display font-bold text-slate-900 text-xs uppercase tracking-wide">
-                      Store / Merchant Information
-                    </h3>
-                  </div>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 capitalize">
-                    {storeStatus}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
-                    {storeLogo ? (
-                      <SafeImage
-                        src={storeLogo}
-                        alt={storeName}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <Store className="w-5 h-5 text-slate-400" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-display font-bold text-slate-900 text-sm truncate">
-                      {storeName}
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      {storeCategory} · <span className="font-mono">{selectedRow.merchantId}</span>
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-100">
-                  <div className="flex items-start gap-2">
-                    <MapPin className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
-                    <div>
-                      <p className="text-[11px] text-slate-400">Location / Branch</p>
-                      <p className="font-medium text-slate-800 mt-0.5">{storeLocation}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-2">
-                    <Phone className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
-                    <div>
-                      <p className="text-[11px] text-slate-400">Contact Phone</p>
-                      <p className="font-mono font-medium text-slate-800 mt-0.5">{storePhone}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-2 sm:col-span-2">
-                    <Mail className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
-                    <div>
-                      <p className="text-[11px] text-slate-400">Contact Email</p>
-                      <p className="font-medium text-slate-800 mt-0.5">{storeEmail}</p>
-                    </div>
-                  </div>
-                </div>
-
-                {applicableBranches.length > 0 && (
-                  <div className="pt-2 border-t border-slate-100 text-xs">
-                    <p className="text-[11px] text-slate-400 mb-1.5">Applicable Branches</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {applicableBranches.map((branch) => (
-                        <span
-                          key={branch}
-                          className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium"
-                        >
-                          {branch}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {storeDescription && (
-                  <p className="text-xs text-slate-500 leading-relaxed pt-2 border-t border-slate-100">
-                    {storeDescription}
-                  </p>
-                )}
-              </div>
-
-            {/* Review actions when Pending Review */}
-            {selectedRow.status === 'Pending Review' && !rejecting && (
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setRejecting(true)}
-                  className="px-4 py-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
-                >
-                  Reject
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleApprove(selectedRow)}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Approve &amp; Publish</span>
-                </button>
-              </div>
-            )}
-
-            {selectedRow.status === 'Pending Review' && rejecting && (
-              <form
-                onSubmit={handleConfirmReject}
-                className="space-y-3 pt-3 border-t border-slate-100"
-              >
-                <label className="block">
-                  <span className="text-xs font-medium text-slate-700 mb-1.5 block">
-                    Rejection Reason
-                  </span>
-                  <textarea
-                    rows={3}
-                    required
-                    value={rejectReason}
-                    onChange={(e) => setRejectReason(e.target.value)}
-                    placeholder="Explain what the merchant needs to update..."
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-orange-400"
-                  />
-                </label>
-                <div className="flex items-center justify-end gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setRejecting(false)}
-                    className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Confirm Reject
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {selectedRow.status !== 'Pending Review' && (
-              <div className="flex items-center justify-end pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={handleCloseModal}
-                  className="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
-            )}
-            </div>
-          </div>
-        );
-      })()}
     </div>
   );
 };
