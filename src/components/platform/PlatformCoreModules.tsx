@@ -4,6 +4,7 @@ import { useTopGo } from '../../context/TopGoContext';
 import { Language } from '../../types/topgo';
 import { StatusLabel } from '../shared/TopGoBrand';
 import { MenuPermissionsPage } from './MenuPermissionsPage';
+import { PlatformUsersModule } from './PlatformUsersModule';
 
 export const PlatformCoreModules: React.FC<{
   section: string;
@@ -198,61 +199,7 @@ export const PlatformCoreModules: React.FC<{
 
   // ===================== USERS =====================
   if (section === 'users') {
-    return (
-      <div className="space-y-5">
-        <div>
-          <h1 className="font-display font-bold text-slate-900 text-xl">Users</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Registered TopGo consumer accounts, saved activity, and account standing
-          </p>
-        </div>
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
-              <tr>
-                <th className="px-4 py-3 font-semibold">User</th>
-                <th className="px-4 py-3 font-semibold">City & Lang</th>
-                <th className="px-4 py-3 font-semibold text-right">Bookings</th>
-                <th className="px-4 py-3 font-semibold text-right">Saved Shops</th>
-                <th className="px-4 py-3 font-semibold">Joined</th>
-                <th className="px-4 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 font-semibold text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {state.users.map((u) => (
-                <tr key={u.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3">
-                    <p className="font-semibold text-slate-900">{u.name}</p>
-                    <p className="text-slate-500">{u.email}</p>
-                  </td>
-                  <td className="px-4 py-3 text-slate-600 uppercase">
-                    {u.city} · {u.language}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">{u.bookingsCount}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {u.savedShopIds.length}
-                  </td>
-                  <td className="px-4 py-3 text-slate-500 tabular-nums">{u.joinedAt}</td>
-                  <td className="px-4 py-3">
-                    <StatusLabel status={u.status} />
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => toggleUserAccountStatus(u.id)}
-                      className="px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-100 font-medium cursor-pointer"
-                    >
-                      {u.status === 'active' ? 'Suspend' : 'Activate'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    );
+    return <PlatformUsersModule />;
   }
 
   // ===================== GROUP DEALS =====================

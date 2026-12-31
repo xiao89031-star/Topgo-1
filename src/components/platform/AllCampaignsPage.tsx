@@ -1,12 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
   Archive,
+  Calendar,
   CheckCircle2,
   Clock,
   FileText,
+  Mail,
+  MapPin,
   PauseCircle,
+  Phone,
   Radio,
   Search,
+  Store,
   X,
   XCircle,
 } from 'lucide-react';
@@ -15,6 +20,7 @@ import {
   LoyaltyReward,
   useLoyaltyPrototype,
 } from '../../context/LoyaltyPrototypeContext';
+import { useTopGo } from '../../context/TopGoContext';
 import { Campaign } from '../../types/campaignRewards';
 import { SafeImage } from '../shared/TopGoBrand';
 
@@ -31,9 +37,10 @@ type UnifiedStatus =
 interface UnifiedCampaignRow {
   id: string;
   sourceId: string;
+  merchantId: string;
   type: 'Rank' | 'Points Redemption';
   title: string;
-  subtitle: string;
+  priceLabel: string;
   image: string;
   merchantName: string;
   category: string;
@@ -128,11 +135,13 @@ function StatusCell({ status }: { status: UnifiedStatus }) {
 export const AllCampaignsPage: React.FC = () => {
   const {
     campaigns,
+    merchants: campaignMerchants,
     participations,
     approveCampaign,
     rejectCampaign,
   } = useCampaignRewards();
   const { rewards, vouchers, moderateReward } = useLoyaltyPrototype();
+  const { state: topGoState } = useTopGo();
 
   const [activeTab, setActiveTab] = useState<TabKey>('all');
   const [search, setSearch] = useState('');
@@ -156,12 +165,30 @@ export const AllCampaignsPage: React.FC = () => {
         drawCount > 0 ? `${rankCount} rank · ${drawCount} draw` : `${rankCount} rank`;
       const participants = participations.filter((p) => p.campaignId === camp.id).length;
 
+      const topTier = camp.prizeTiers[0];
+      const rankOriginalPrices: Record<string, number> = {
+        camp_coffee_week: 16,
+        camp_mekong_sunset: 48,
+        camp_bodia_ritual: 38,
+        camp_brown_newyear: 24,
+        camp_malis_autumn: 44,
+      };
+      const rankOriginalPrice = rankOriginalPrices[camp.id] ?? 16;
+      const rankPriceLabel = topTier
+        ? topTier.rewardType === 'Percentage Discount' && topTier.discountPercentage
+          ? `${topTier.discountPercentage}% OFF · $${rankOriginalPrice.toFixed(2)}`
+          : topTier.rewardType === 'Free Reward'
+          ? `Free Reward · $${rankOriginalPrice.toFixed(2)}`
+          : `${topTier.rewardType} · $${rankOriginalPrice.toFixed(2)}`
+        : '';
+
       return {
         id: `rank_${camp.id}`,
         sourceId: camp.id,
+        merchantId: camp.merchantId,
         type: 'Rank',
         title: camp.title,
-        subtitle: `${camp.entryScoreCost} score entry`,
+        priceLabel: rankPriceLabel,
         image: camp.coverImage,
         merchantName: camp.merchantName,
         category: camp.category,
@@ -179,9 +206,10 @@ export const AllCampaignsPage: React.FC = () => {
       return {
         id: `redeem_${r.id}`,
         sourceId: r.id,
+        merchantId: r.merchantId,
         type: 'Points Redemption',
         title: r.name,
-        subtitle: `${r.requiredPoints} pts · $${r.originalPrice}`,
+        priceLabel: `Free · $${r.originalPrice.toFixed(2)} · ${r.requiredPoints} pts`,
         image: r.image,
         merchantName: r.merchantName,
         category: r.categoryTag,
@@ -399,9 +427,11 @@ export const AllCampaignsPage: React.FC = () => {
                           <p className="text-xs font-bold text-slate-900 truncate max-w-[240px]">
                             {row.title}
                           </p>
-                          <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                            {row.subtitle}
-                          </p>
+                          {row.priceLabel && (
+                            <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums truncate max-w-[240px]">
+                              {row.priceLabel}
+                            </p>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -466,153 +496,338 @@ export const AllCampaignsPage: React.FC = () => {
       </div>
 
       {/* Campaign / Reward Detail & Review Modal */}
-      {selectedRow && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={selectedRow.title}
-          onClick={handleCloseModal}
-        >
+      {selectedRow && (() => {
+        const matchedCampMerchant =
+          campaignMerchants.find((m) => m.id === selectedRow.merchantId) ??
+          campaignMerchants.find((m) => m.name === selectedRow.merchantName);
+        const matchedCoreMerchant =
+          topGoState.merchants.find((m) => m.id === selectedRow.merchantId) ??
+          topGoState.merchants.find((m) => m.name === selectedRow.merchantName);
+
+        const storeName =
+          selectedRow.rawCampaign?.shopDetails?.shopName ??
+          matchedCampMerchant?.name ??
+          matchedCoreMerchant?.name ??
+          selectedRow.merchantName;
+        const storeLocation =
+          selectedRow.rawCampaign?.shopDetails?.location ??
+          selectedRow.rawCampaign?.storeLocation ??
+          matchedCampMerchant?.location ??
+          selectedRow.rawReward?.nearestBranch ??
+          matchedCoreMerchant?.address ??
+          '—';
+        const storePhone =
+          selectedRow.rawCampaign?.shopDetails?.contactPhone ??
+          matchedCampMerchant?.contactPhone ??
+          matchedCoreMerchant?.phone ??
+          '—';
+        const storeEmail =
+          matchedCampMerchant?.contactEmail ??
+          matchedCoreMerchant?.email ??
+          '—';
+        const storeCategory =
+          matchedCampMerchant?.category ??
+          selectedRow.category;
+        const storeStatus =
+          matchedCampMerchant?.status ??
+          matchedCoreMerchant?.status ??
+          'active';
+        const storeLogo =
+          matchedCampMerchant?.logoUrl ??
+          matchedCoreMerchant?.photos?.[0]?.url;
+        const storeDescription =
+          selectedRow.rawCampaign?.shopDetails?.branchNotes ??
+          matchedCampMerchant?.description ??
+          matchedCoreMerchant?.description;
+        const applicableBranches = selectedRow.rawReward?.applicableBranches ?? [];
+
+        return (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-6 space-y-5"
+            className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedRow.title}
+            onClick={handleCloseModal}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
-                  <SafeImage
-                    src={selectedRow.image}
-                    alt={selectedRow.title}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 mb-1">
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
-                        selectedRow.type === 'Rank'
-                          ? 'bg-orange-50 text-orange-700'
-                          : 'bg-emerald-50 text-emerald-700'
-                      }`}
-                    >
-                      {selectedRow.type}
-                    </span>
-                    <StatusCell status={selectedRow.status} />
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[88vh] overflow-y-auto p-6 space-y-5"
+            >
+              {/* Modal Header */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
+                    <SafeImage
+                      src={selectedRow.image}
+                      alt={selectedRow.title}
+                      className="w-full h-full object-cover"
+                    />
                   </div>
-                  <h2 className="font-display font-bold text-slate-900 text-base leading-snug">
-                    {selectedRow.title}
-                  </h2>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                aria-label="Close"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 rounded-xl border border-slate-200 p-3.5">
-              <div>
-                <p className="text-slate-400">Merchant</p>
-                <p className="font-semibold text-slate-900 mt-0.5">
-                  {selectedRow.merchantName}
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-400">Category</p>
-                <p className="font-semibold text-slate-900 mt-0.5">
-                  {selectedRow.category}
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-400">Period</p>
-                <p className="font-semibold text-slate-900 mt-0.5 tabular-nums">
-                  {selectedRow.startDate} → {selectedRow.endDate}
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-400">Participants</p>
-                <p className="font-semibold text-slate-900 mt-0.5 tabular-nums">
-                  {selectedRow.participants.toLocaleString()}
-                </p>
-              </div>
-            </div>
-
-            {selectedRow.rawCampaign && (
-              <div className="space-y-3 text-xs">
-                <p className="text-slate-600 leading-relaxed">
-                  {selectedRow.rawCampaign.description}
-                </p>
-                <div>
-                  <h3 className="font-semibold text-slate-800 mb-2">Prize Tiers</h3>
-                  <div className="rounded-xl border border-slate-200 divide-y divide-slate-100">
-                    {selectedRow.rawCampaign.prizeTiers.map((tier) => (
-                      <div
-                        key={tier.id}
-                        className="px-3.5 py-2.5 flex items-center justify-between gap-2"
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                          selectedRow.type === 'Rank'
+                            ? 'bg-orange-50 text-orange-700'
+                            : 'bg-emerald-50 text-emerald-700'
+                        }`}
                       >
-                        <div className="min-w-0">
-                          <p className="font-semibold text-slate-900 truncate">
-                            {tier.prizeName}
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            {tier.isRandomReward
-                              ? `Random Draw · ${tier.randomWinnersCount ?? tier.prizeQuantity} winners`
-                              : `Rank ${tier.rankFrom}–${tier.rankTo} · ${tier.prizeQuantity} winners`}
+                        {selectedRow.type}
+                      </span>
+                      <StatusCell status={selectedRow.status} />
+                    </div>
+                    <h2 className="font-display font-bold text-slate-900 text-base leading-snug">
+                      {selectedRow.title}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">{storeName}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCloseModal}
+                  aria-label="Close"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Section 1: Campaign Information */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3.5">
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-orange-500" />
+                  <h3 className="font-display font-bold text-slate-900 text-xs uppercase tracking-wide">
+                    Campaign Information
+                  </h3>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                  <div>
+                    <p className="text-[11px] text-slate-400">Campaign ID</p>
+                    <p className="font-mono font-semibold text-slate-800 mt-0.5">
+                      {selectedRow.sourceId}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-slate-400">Category</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">
+                      {selectedRow.category}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-slate-400">Participants</p>
+                    <p className="font-semibold text-slate-800 mt-0.5 tabular-nums">
+                      {selectedRow.participants.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="col-span-2">
+                    <p className="text-[11px] text-slate-400">Campaign Period</p>
+                    <p className="font-mono font-semibold text-slate-800 mt-0.5 tabular-nums">
+                      {selectedRow.startDate} → {selectedRow.endDate}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-slate-400">Rewards</p>
+                    <p className="font-semibold text-slate-800 mt-0.5 tabular-nums">
+                      {selectedRow.rewardsLabel}
+                    </p>
+                  </div>
+                  {selectedRow.rawCampaign && (() => {
+                    const rankOriginalPrices: Record<string, number> = {
+                      camp_coffee_week: 16,
+                      camp_mekong_sunset: 48,
+                      camp_bodia_ritual: 38,
+                      camp_brown_newyear: 24,
+                      camp_malis_autumn: 44,
+                    };
+                    const topValue = rankOriginalPrices[selectedRow.rawCampaign.id] ?? 16;
+                    return (
+                      <>
+                        <div>
+                          <p className="text-[11px] text-slate-400">Original Value</p>
+                          <p className="font-mono font-semibold text-slate-800 mt-0.5 tabular-nums">
+                            ${topValue.toFixed(2)}
                           </p>
                         </div>
-                        <span className="text-[11px] font-medium text-slate-600 shrink-0">
-                          {tier.rewardType}
-                        </span>
+                        <div>
+                          <p className="text-[11px] text-slate-400">Entry Score Cost</p>
+                          <p className="font-mono font-semibold text-orange-600 mt-0.5 tabular-nums">
+                            {selectedRow.rawCampaign.entryScoreCost} score
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[11px] text-slate-400">Created At</p>
+                          <p className="font-mono text-slate-700 mt-0.5">
+                            {selectedRow.rawCampaign.createdAt.slice(0, 10)}
+                          </p>
+                        </div>
+                      </>
+                    );
+                  })()}
+                  {selectedRow.rawReward && (
+                    <>
+                      <div>
+                        <p className="text-[11px] text-slate-400">Required Points</p>
+                        <p className="font-mono font-semibold text-orange-600 mt-0.5 tabular-nums">
+                          {selectedRow.rawReward.requiredPoints} pts
+                        </p>
                       </div>
-                    ))}
-                  </div>
+                      <div>
+                        <p className="text-[11px] text-slate-400">Original Value</p>
+                        <p className="font-mono font-semibold text-slate-800 mt-0.5 tabular-nums">
+                          ${selectedRow.rawReward.originalPrice.toFixed(2)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-slate-400">Stock Left</p>
+                        <p className="font-mono font-semibold text-slate-800 mt-0.5 tabular-nums">
+                          {selectedRow.rawReward.availableQuantity} / {selectedRow.rawReward.totalQuantity}
+                        </p>
+                      </div>
+                    </>
+                  )}
                 </div>
-                {selectedRow.rawCampaign.rejectionReason && (
-                  <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700">
+
+                {(selectedRow.rawCampaign?.description || selectedRow.rawReward?.description) && (
+                  <p className="text-xs text-slate-600 leading-relaxed pt-2 border-t border-slate-200/80">
+                    {selectedRow.rawCampaign?.description ?? selectedRow.rawReward?.description}
+                  </p>
+                )}
+
+                {selectedRow.rawCampaign && selectedRow.rawCampaign.prizeTiers.length > 0 && (
+                  <div className="pt-2 border-t border-slate-200/80">
+                    <h4 className="text-[11px] font-semibold text-slate-700 mb-2">Prize Tiers</h4>
+                    <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
+                      {selectedRow.rawCampaign.prizeTiers.map((tier) => (
+                        <div
+                          key={tier.id}
+                          className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 truncate">
+                              {tier.prizeName}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {tier.isRandomReward
+                                ? `Random Draw · ${tier.randomWinnersCount ?? tier.prizeQuantity} winners`
+                                : `Rank ${tier.rankFrom}–${tier.rankTo} · ${tier.prizeQuantity} winners`}
+                            </p>
+                          </div>
+                          <span className="text-[11px] font-medium text-slate-600 shrink-0">
+                            {tier.rewardType}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedRow.rawReward && selectedRow.rawReward.howItWorks.length > 0 && (
+                  <div className="pt-2 border-t border-slate-200/80">
+                    <h4 className="text-[11px] font-semibold text-slate-700 mb-1.5">How It Works</h4>
+                    <ul className="list-disc list-inside space-y-1 text-xs text-slate-600">
+                      {selectedRow.rawReward.howItWorks.map((step, i) => (
+                        <li key={i}>{step}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {selectedRow.rawCampaign?.rejectionReason && (
+                  <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
                     Rejection reason: {selectedRow.rawCampaign.rejectionReason}
                   </div>
                 )}
-              </div>
-            )}
 
-            {selectedRow.rawReward && (
-              <div className="space-y-3 text-xs">
-                <p className="text-slate-600 leading-relaxed">
-                  {selectedRow.rawReward.description}
-                </p>
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div className="p-3 rounded-lg border border-slate-200 bg-white">
-                    <p className="text-slate-400 text-[11px]">Points</p>
-                    <p className="font-bold text-slate-900 mt-0.5 tabular-nums">
-                      {selectedRow.rawReward.requiredPoints} pts
-                    </p>
-                  </div>
-                  <div className="p-3 rounded-lg border border-slate-200 bg-white">
-                    <p className="text-slate-400 text-[11px]">Value</p>
-                    <p className="font-bold text-slate-900 mt-0.5 tabular-nums">
-                      ${selectedRow.rawReward.originalPrice}
-                    </p>
-                  </div>
-                  <div className="p-3 rounded-lg border border-slate-200 bg-white">
-                    <p className="text-slate-400 text-[11px]">Stock</p>
-                    <p className="font-bold text-slate-900 mt-0.5 tabular-nums">
-                      {selectedRow.rawReward.availableQuantity} /{' '}
-                      {selectedRow.rawReward.totalQuantity}
-                    </p>
-                  </div>
-                </div>
-                {selectedRow.rawReward.reviewNote && (
-                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
+                {selectedRow.rawReward?.reviewNote && (
+                  <div className="p-3 rounded-lg bg-white border border-slate-200 text-xs text-slate-700">
                     Review note: {selectedRow.rawReward.reviewNote}
                   </div>
                 )}
               </div>
-            )}
+
+              {/* Section 2: Store / Merchant Information */}
+              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Store className="w-4 h-4 text-orange-500" />
+                    <h3 className="font-display font-bold text-slate-900 text-xs uppercase tracking-wide">
+                      Store / Merchant Information
+                    </h3>
+                  </div>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 capitalize">
+                    {storeStatus}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+                    {storeLogo ? (
+                      <SafeImage
+                        src={storeLogo}
+                        alt={storeName}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Store className="w-5 h-5 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-display font-bold text-slate-900 text-sm truncate">
+                      {storeName}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {storeCategory} · <span className="font-mono">{selectedRow.merchantId}</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-100">
+                  <div className="flex items-start gap-2">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
+                    <div>
+                      <p className="text-[11px] text-slate-400">Location / Branch</p>
+                      <p className="font-medium text-slate-800 mt-0.5">{storeLocation}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <Phone className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
+                    <div>
+                      <p className="text-[11px] text-slate-400">Contact Phone</p>
+                      <p className="font-mono font-medium text-slate-800 mt-0.5">{storePhone}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2 sm:col-span-2">
+                    <Mail className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
+                    <div>
+                      <p className="text-[11px] text-slate-400">Contact Email</p>
+                      <p className="font-medium text-slate-800 mt-0.5">{storeEmail}</p>
+                    </div>
+                  </div>
+                </div>
+
+                {applicableBranches.length > 0 && (
+                  <div className="pt-2 border-t border-slate-100 text-xs">
+                    <p className="text-[11px] text-slate-400 mb-1.5">Applicable Branches</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {applicableBranches.map((branch) => (
+                        <span
+                          key={branch}
+                          className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium"
+                        >
+                          {branch}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {storeDescription && (
+                  <p className="text-xs text-slate-500 leading-relaxed pt-2 border-t border-slate-100">
+                    {storeDescription}
+                  </p>
+                )}
+              </div>
 
             {/* Review actions when Pending Review */}
             {selectedRow.status === 'Pending Review' && !rejecting && (
@@ -682,9 +897,10 @@ export const AllCampaignsPage: React.FC = () => {
                 </button>
               </div>
             )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

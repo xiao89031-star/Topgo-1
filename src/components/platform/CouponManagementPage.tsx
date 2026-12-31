@@ -511,11 +511,12 @@ export const CouponManagementPage: React.FC = () => {
                       </div>
                     </td>
                     <td className="px-4 py-3.5 whitespace-nowrap">
-                      <span className="text-slate-800 font-medium">
+                      <p className="font-medium text-slate-800 leading-snug">
                         {row.rewardSubtypeLabel}
-                      </span>
-                      <span className="text-slate-300 mx-1.5">·</span>
-                      <span className="text-slate-500">{row.campaignType}</span>
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {row.campaignType}
+                      </p>
                     </td>
                     <td className="px-4 py-3.5 whitespace-nowrap">
                       <p
@@ -637,7 +638,10 @@ export const CouponManagementPage: React.FC = () => {
                 <div>
                   <span className="text-slate-400 block">Campaign Type</span>
                   <p className="font-semibold text-slate-900 mt-0.5">
-                    {viewingCoupon.rewardSubtypeLabel} · {viewingCoupon.campaignType}
+                    {viewingCoupon.rewardSubtypeLabel}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {viewingCoupon.campaignType}
                   </p>
                 </div>
                 <div>
