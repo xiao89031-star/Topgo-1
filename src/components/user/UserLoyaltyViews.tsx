@@ -5,13 +5,16 @@ import {
   CalendarCheck,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Coins,
   Copy,
   Crown,
   Flame,
   Gift,
+  History,
   MapPin,
+  RotateCcw,
   Sparkles,
   Store,
   Ticket,
@@ -20,6 +23,8 @@ import {
 import {
   LoyaltyReward,
   LoyaltyVoucherStatus,
+  computeCheckinCycleTotal,
+  getCheckinValidityStatus,
   useLoyaltyPrototype,
 } from '../../context/LoyaltyPrototypeContext';
 import { LoyaltyQrCode } from '../shared/LoyaltyQrCode';
@@ -61,53 +66,110 @@ export const UserDailyCheckinView: React.FC<{
 }> = ({ onBack, onOpenEarnPoints, onOpenRewards }) => {
   const {
     pointsSettings,
-    earningMethods,
+    checkinConfig,
+    checkinSimulatedDate,
     activeLoyaltyUser,
     getUserMembershipStatus,
     performUserCheckin,
+    advanceCheckinDay,
+    resetCheckinDemoCycle,
   } = useLoyaltyPrototype();
 
   const [feedback, setFeedback] = useState<{
-    type: 'success' | 'error';
+    type: 'success' | 'day7' | 'error';
+    title: string;
+    totalPts?: number;
     message: string;
   } | null>(null);
+  const [scenariosOpen, setScenariosOpen] = useState(false);
 
-  const dailyRule = earningMethods.find((m) => m.methodKey === 'daily_checkin');
-  const streakRule = earningMethods.find((m) => m.methodKey === 'consecutive_checkin');
-  const requiredDays = streakRule?.consecutiveDaysRequired ?? 7;
-  const dailyPts = dailyRule?.pointsAmount ?? 5;
-  const bonusPts = streakRule?.pointsAmount ?? 10;
+  const day1Pts = Math.max(0, checkinConfig.dayRewards[0] ?? 0);
+  const day7Pts = Math.max(0, checkinConfig.dayRewards[6] ?? 0);
+  const cycleTotal = useMemo(
+    () => computeCheckinCycleTotal(checkinConfig),
+    [checkinConfig]
+  );
+  const validity = useMemo(
+    () => getCheckinValidityStatus(checkinConfig, checkinSimulatedDate),
+    [checkinConfig, checkinSimulatedDate]
+  );
 
   const membership = getUserMembershipStatus(activeLoyaltyUser.availablePoints);
-  const systemReady = pointsSettings.enabled && Boolean(dailyRule?.enabled);
-  const canCheckin = systemReady && !activeLoyaltyUser.checkedInToday;
+  const systemReady = pointsSettings.enabled && validity === 'active';
+  const alreadyCheckedIn =
+    activeLoyaltyUser.checkedInToday ||
+    activeLoyaltyUser.lastCheckinDate === checkinSimulatedDate;
+  const blockedByNoRepeat =
+    checkinConfig.streakEnabled &&
+    !alreadyCheckedIn &&
+    activeLoyaltyUser.consecutiveDays >= 7 &&
+    !checkinConfig.repeatCycle;
+  const canCheckin =
+    systemReady &&
+    !(alreadyCheckedIn && checkinConfig.oneCheckinPerDay) &&
+    !blockedByNoRepeat;
+
+  const nextCheckinDay = !checkinConfig.streakEnabled
+    ? 1
+    : alreadyCheckedIn
+    ? activeLoyaltyUser.consecutiveDays
+    : activeLoyaltyUser.consecutiveDays >= 7
+    ? checkinConfig.repeatCycle
+      ? 1
+      : 7
+    : activeLoyaltyUser.consecutiveDays + 1;
+  const nextCheckinReward = Math.max(
+    0,
+    checkinConfig.streakEnabled
+      ? checkinConfig.dayRewards[Math.max(0, Math.min(6, nextCheckinDay - 1))] ?? 0
+      : day1Pts
+  );
 
   const handleCheckin = () => {
     const res = performUserCheckin(activeLoyaltyUser.userId);
     if (!res.ok) {
       setFeedback({
         type: 'error',
+        title: 'Check-in Unavailable',
         message: res.error ?? 'Could not complete daily check-in.',
       });
       return;
     }
-    const base = res.awardedPoints ?? 0;
-    const bonus = res.bonusAwarded ?? 0;
-    const total = base + bonus;
-    setFeedback({
-      type: 'success',
-      message:
-        bonus > 0
-          ? `Day ${res.newStreak} check-in complete! Earned +${base} daily pts and +${bonus} consecutive streak bonus (+${total} pts total).`
-          : `Day ${res.newStreak} check-in complete! Earned +${base} ${pointsSettings.pointsName}.`,
-    });
+    const earned = res.awardedPoints ?? 0;
+
+    if (res.day7Completed) {
+      setFeedback({
+        type: 'day7',
+        title: '7-Day Streak Completed!',
+        totalPts: earned,
+        message: checkinConfig.repeatCycle
+          ? 'Your next check-in will start a new cycle from Day 1.'
+          : 'You completed the 7-day check-in cycle.',
+      });
+    } else if (res.streakReset) {
+      setFeedback({
+        type: 'success',
+        title: 'Check-in Successful',
+        totalPts: earned,
+        message: `Missed a day — streak restarted at Day ${res.newStreak}. No previously earned points were deducted.`,
+      });
+    } else {
+      setFeedback({
+        type: 'success',
+        title: 'Check-in Successful',
+        totalPts: earned,
+        message: checkinConfig.streakEnabled
+          ? `Day ${res.newStreak} recorded on ${checkinSimulatedDate}.`
+          : `Daily check-in recorded on ${checkinSimulatedDate}.`,
+      });
+    }
   };
 
   return (
     <div className="px-3.5 pt-3 pb-6 space-y-4">
       <MobileBackHeader
         title="Daily Check-in"
-        subtitle={pointsSettings.pointsName}
+        subtitle={`${pointsSettings.pointsName} · ${checkinConfig.timezone}`}
         onBack={onBack}
       />
 
@@ -116,19 +178,25 @@ export const UserDailyCheckinView: React.FC<{
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-100">
-              Current Status
+              Available Points
             </p>
-            <h2 className="font-display font-extrabold text-xl mt-0.5">
-              {!systemReady
-                ? 'Check-in Paused'
-                : activeLoyaltyUser.checkedInToday
-                ? 'Checked In Today'
-                : 'Ready to Check In'}
+            <h2 className="font-display font-extrabold text-2xl mt-0.5 tabular-nums">
+              {activeLoyaltyUser.availablePoints.toLocaleString()} pts
             </h2>
-            <p className="text-xs text-emerald-100 mt-1">
-              Available Balance:{' '}
-              <span className="font-bold text-white tabular-nums">
-                {activeLoyaltyUser.availablePoints.toLocaleString()} pts
+            <p className="text-xs text-emerald-100 mt-1 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5" />
+              <span>
+                {!systemReady
+                  ? validity === 'inactive'
+                    ? 'Check-in Paused'
+                    : validity === 'expired'
+                    ? 'Check-in Expired'
+                    : validity === 'not_started'
+                    ? `Starts ${checkinConfig.startDate}`
+                    : 'Loyalty Paused'
+                  : alreadyCheckedIn
+                  ? `Checked in Today (${checkinSimulatedDate})`
+                  : `Today: ${checkinSimulatedDate}`}
               </span>
             </p>
           </div>
@@ -139,87 +207,195 @@ export const UserDailyCheckinView: React.FC<{
 
         <div className="grid grid-cols-3 gap-2 pt-3 border-t border-white/15 tabular-nums">
           <div>
-            <p className="text-[10px] text-emerald-100 uppercase">Streak</p>
+            <p className="text-[10px] text-emerald-100 uppercase">Current Streak</p>
             <p className="font-display font-extrabold text-base flex items-center gap-1">
               <Flame className="w-4 h-4 text-amber-300" />
-              <span>{activeLoyaltyUser.consecutiveDays} Days</span>
+              <span>
+                {checkinConfig.streakEnabled
+                  ? `${activeLoyaltyUser.consecutiveDays} / 7`
+                  : 'Daily'}
+              </span>
             </p>
-          </div>
-          <div>
-            <p className="text-[10px] text-emerald-100 uppercase">Daily Reward</p>
-            <p className="font-display font-extrabold text-base">+{dailyPts} pts</p>
           </div>
           <div>
             <p className="text-[10px] text-emerald-100 uppercase">
-              Day {requiredDays} Bonus
+              {alreadyCheckedIn ? 'Earned Today' : `Day ${nextCheckinDay} Reward`}
             </p>
             <p className="font-display font-extrabold text-base">
-              {streakRule?.enabled ? `+${bonusPts} pts` : 'Paused'}
+              +{nextCheckinReward} pts
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] text-emerald-100 uppercase">
+              {checkinConfig.streakEnabled ? 'Day 7 Reward' : 'Daily Flat'}
+            </p>
+            <p className="font-display font-extrabold text-base text-amber-200">
+              +{checkinConfig.streakEnabled ? day7Pts : day1Pts} pts
             </p>
           </div>
         </div>
       </div>
 
-      {/* Weekly Check-in Calendar */}
+      {/* Special Day 7 Celebration Banner */}
+      {feedback?.type === 'day7' && (
+        <div className="rounded-2xl bg-gradient-to-br from-amber-50 via-orange-50 to-amber-100 border-2 border-amber-400 p-4 space-y-2.5 shadow-xs">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                <Gift className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-display font-extrabold text-sm text-amber-950">
+                  {feedback.title}
+                </h3>
+                <p className="text-[11px] text-amber-900 mt-0.5 leading-relaxed">
+                  {feedback.message}
+                </p>
+              </div>
+            </div>
+            <div className="bg-amber-500 rounded-xl py-1.5 px-3 text-white text-center shrink-0 tabular-nums">
+              <p className="text-[9px] text-amber-50 uppercase font-semibold">Day 7</p>
+              <p className="font-display font-extrabold text-sm">
+                +{feedback.totalPts} pts
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Standard Check-in Feedback Banner */}
+      {feedback && feedback.type !== 'day7' && (
+        <div
+          className={`p-3.5 rounded-2xl border text-xs leading-relaxed flex items-start gap-2.5 ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <CheckCircle2
+            className={`w-4 h-4 shrink-0 mt-0.5 ${
+              feedback.type === 'success' ? 'text-emerald-600' : 'text-rose-600'
+            }`}
+          />
+          <div>
+            <p className="font-bold">
+              {feedback.title}
+              {feedback.totalPts !== undefined ? ` · +${feedback.totalPts} pts` : ''}
+            </p>
+            <p className="mt-0.5">{feedback.message}</p>
+          </div>
+        </div>
+      )}
+
+      {/* 7-Day Progress Calendar */}
       <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3.5">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="font-display font-bold text-sm text-slate-900">
-              Weekly Check-in Calendar
+              {checkinConfig.streakEnabled
+                ? '7-Day Check-in Calendar'
+                : 'Daily Check-in Reward'}
             </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Complete {requiredDays} consecutive days to earn +{bonusPts} bonus pts
+              {checkinConfig.streakEnabled ? (
+                <>
+                  Cycle {activeLoyaltyUser.cycleNumber || 1} · Total 7-day reward:{' '}
+                  <strong className="text-emerald-700 tabular-nums">
+                    {cycleTotal} pts
+                  </strong>
+                </>
+              ) : (
+                <>
+                  7-day streak disabled · Earn{' '}
+                  <strong className="text-emerald-700 tabular-nums">
+                    +{day1Pts} pts
+                  </strong>{' '}
+                  every check-in day
+                </>
+              )}
             </p>
           </div>
-          <span className="text-xs font-bold text-green-700 tabular-nums">
-            {activeLoyaltyUser.weeklyCheckins.filter((d) => d.completed).length}/7 days
-          </span>
+          {checkinConfig.streakEnabled && (
+            <span className="text-xs font-bold text-green-700 tabular-nums whitespace-nowrap">
+              {activeLoyaltyUser.consecutiveDays}/7 days
+            </span>
+          )}
         </div>
 
-        <div className="grid grid-cols-7 gap-1.5">
-          {activeLoyaltyUser.weeklyCheckins.map((day, idx) => {
-            const isSeventh = idx === 6;
-            const isTodayTarget = Boolean(day.isToday) && !day.completed;
-            return (
-              <div
-                key={day.dayLabel}
-                className={`rounded-xl py-2.5 px-1 flex flex-col items-center justify-between gap-1.5 border text-center transition-colors ${
-                  day.completed
-                    ? 'bg-emerald-50 border-emerald-500 text-emerald-800'
-                    : isTodayTarget
-                    ? 'bg-green-50/70 border-green-600 ring-2 ring-green-600/20 text-slate-900'
-                    : 'bg-slate-50 border-slate-200 text-slate-500'
-                }`}
-              >
-                <span className="text-[10px] font-bold uppercase">{day.dayLabel}</span>
+        {checkinConfig.streakEnabled && (
+          <div className="grid grid-cols-7 gap-1.5">
+            {checkinConfig.dayRewards.map((pts, idx) => {
+              const dayNum = idx + 1;
+              const isSeventh = dayNum === 7;
+              const completed = dayNum <= activeLoyaltyUser.consecutiveDays;
+              const isTodayTarget =
+                !alreadyCheckedIn &&
+                !blockedByNoRepeat &&
+                dayNum === nextCheckinDay;
+              const dayReward = Math.max(0, pts);
+
+              return (
                 <div
-                  className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold tabular-nums ${
-                    day.completed
-                      ? 'bg-green-600 text-white'
+                  key={dayNum}
+                  className={`rounded-xl py-2.5 px-0.5 flex flex-col items-center justify-between gap-1.5 border text-center transition-colors ${
+                    completed
+                      ? isSeventh
+                        ? 'bg-amber-50 border-amber-500 text-amber-900'
+                        : 'bg-emerald-50 border-emerald-500 text-emerald-800'
                       : isTodayTarget
-                      ? 'bg-white border border-green-600 text-green-700'
-                      : 'bg-white border border-slate-200 text-slate-400'
+                      ? isSeventh
+                        ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-500/25 text-amber-950'
+                        : 'bg-green-50/70 border-green-600 ring-2 ring-green-600/20 text-slate-900'
+                      : isSeventh
+                      ? 'bg-amber-50/50 border-amber-300 text-amber-800'
+                      : 'bg-slate-50 border-slate-200 text-slate-500'
                   }`}
                 >
-                  {day.completed ? (
-                    <Check className="w-3.5 h-3.5" />
-                  ) : isSeventh && streakRule?.enabled ? (
-                    `+${dailyPts + bonusPts}`
-                  ) : (
-                    `+${dailyPts}`
-                  )}
+                  <span className="text-[9px] font-bold uppercase">Day {dayNum}</span>
+                  <div
+                    className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold tabular-nums ${
+                      completed
+                        ? isSeventh
+                          ? 'bg-amber-500 text-white'
+                          : 'bg-green-600 text-white'
+                        : isTodayTarget
+                        ? 'bg-white border border-green-600 text-green-700'
+                        : isSeventh
+                        ? 'bg-amber-500 text-white'
+                        : 'bg-white border border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {completed ? <Check className="w-3.5 h-3.5" /> : `+${dayReward}`}
+                  </div>
+                  <span className="text-[9px] font-semibold tabular-nums">
+                    {completed
+                      ? 'Done'
+                      : isTodayTarget
+                      ? 'Today'
+                      : `+${dayReward} pts`}
+                  </span>
                 </div>
-                <span className="text-[9px] font-semibold">
-                  {day.completed ? 'Done' : day.isToday ? 'Today' : isSeventh ? 'Bonus' : 'Day ' + (idx + 1)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
 
+        {/* Inactive / Expired / Non-repeating notices */}
         {!systemReady && (
           <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-            Daily Check-in is currently paused by Platform CMS settings.
+            {validity === 'inactive'
+              ? 'Daily Check-in Rewards is currently paused by Platform CMS.'
+              : validity === 'expired'
+              ? `This check-in reward expired on ${checkinConfig.endDate}.`
+              : validity === 'not_started'
+              ? `This check-in reward starts on ${checkinConfig.startDate}.`
+              : 'Loyalty System is currently paused by Platform CMS.'}
+          </div>
+        )}
+
+        {blockedByNoRepeat && (
+          <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-700">
+            You completed the 7-day cycle. Repeat Cycle is turned off in Platform CMS.
           </div>
         )}
 
@@ -227,36 +403,158 @@ export const UserDailyCheckinView: React.FC<{
           type="button"
           disabled={!canCheckin}
           onClick={handleCheckin}
-          className="w-full min-h-[46px] py-3 rounded-xl bg-green-600 hover:bg-green-700 disabled:bg-slate-200 disabled:text-slate-500 text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          className="w-full min-h-[46px] py-3 rounded-xl bg-green-600 hover:bg-green-700 disabled:bg-slate-200 disabled:text-slate-500 text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
         >
-          {activeLoyaltyUser.checkedInToday ? (
+          {alreadyCheckedIn && checkinConfig.oneCheckinPerDay ? (
             <>
               <CheckCircle2 className="w-4 h-4" />
-              <span>Checked In Today</span>
+              <span>Checked in Today</span>
             </>
           ) : !systemReady ? (
-            <span>Check-in Unavailable</span>
+            <span>
+              {validity === 'expired'
+                ? 'Check-in Expired'
+                : validity === 'not_started'
+                ? 'Check-in Not Started'
+                : 'Check-in Paused'}
+            </span>
+          ) : blockedByNoRepeat ? (
+            <span>7-Day Cycle Completed</span>
           ) : (
             <>
               <Sparkles className="w-4 h-4" />
               <span>
-                Check In Now (+{dailyPts} pts)
+                {checkinConfig.streakEnabled
+                  ? `Check In — Day ${nextCheckinDay} (+${nextCheckinReward} pts)`
+                  : `Check In Now (+${nextCheckinReward} pts)`}
               </span>
             </>
           )}
         </button>
 
-        {feedback && (
-          <div
-            className={`p-3 rounded-xl border text-xs leading-relaxed ${
-              feedback.type === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-rose-50 border-rose-200 text-rose-800'
-            }`}
-          >
-            {feedback.message}
+        <p className="text-[10px] text-center text-slate-400 leading-relaxed">
+          {checkinConfig.oneCheckinPerDay
+            ? 'One check-in per local calendar day.'
+            : 'Multiple check-ins allowed for preview.'}{' '}
+          {checkinConfig.missedDayReset
+            ? 'Missing a day resets streak count to Day 1 without deducting points.'
+            : 'Streak count is kept if you miss a day.'}
+        </p>
+      </div>
+
+      {/* Check-in History */}
+      <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <History className="w-4 h-4 text-emerald-700" />
+            <h3 className="font-display font-bold text-sm text-slate-900">
+              Check-in History
+            </h3>
+          </div>
+          <span className="text-[11px] text-slate-500 tabular-nums">
+            {activeLoyaltyUser.checkinHistory.length} records
+          </span>
+        </div>
+
+        {activeLoyaltyUser.checkinHistory.length === 0 ? (
+          <p className="text-xs text-slate-500 text-center py-4">
+            No check-in records yet. Tap Check In Now to earn your first +{day1Pts} pts!
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto pr-1">
+            {activeLoyaltyUser.checkinHistory.map((rec) => (
+              <div
+                key={rec.id}
+                className="py-2.5 flex items-start justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-semibold text-slate-800">
+                      {rec.status === 'Streak Reset'
+                        ? 'Streak Reset'
+                        : `Cycle ${rec.cycleNumber} · Day ${rec.cycleDay}`}
+                    </span>
+                    {rec.status === 'Day 7 Complete' && (
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-800">
+                        Day 7 Complete
+                      </span>
+                    )}
+                    {rec.status === 'Streak Reset' && (
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600">
+                        0 pts deducted
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
+                    {rec.timestamp}
+                    {rec.note ? ` · ${rec.note}` : ''}
+                  </p>
+                </div>
+                <div className="text-right shrink-0 tabular-nums">
+                  {rec.status === 'Streak Reset' ? (
+                    <span className="font-mono font-semibold text-slate-400">0 pts</span>
+                  ) : (
+                    <p className="font-mono font-bold text-emerald-700">
+                      +{rec.totalPoints} pts
+                    </p>
+                  )}
+                  <p className="text-[9px] text-slate-400">Bal: {rec.balanceAfter}</p>
+                </div>
+              </div>
+            ))}
           </div>
         )}
+
+        {/* Collapsible Prototype Cycle Tester */}
+        <div className="pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={() => setScenariosOpen((v) => !v)}
+            className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-500 hover:text-slate-700 cursor-pointer py-1"
+          >
+            <span>Test multi-day &amp; missed-day scenarios</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform ${
+                scenariosOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+          {scenariosOpen && (
+            <div className="pt-2 grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedback(null);
+                  advanceCheckinDay(activeLoyaltyUser.userId, 1);
+                }}
+                className="px-2 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold text-slate-700 cursor-pointer"
+              >
+                Next Day →
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedback(null);
+                  advanceCheckinDay(activeLoyaltyUser.userId, 2);
+                }}
+                className="px-2 py-2 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-[10px] font-semibold text-amber-800 cursor-pointer"
+              >
+                Miss 1 Day
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedback(null);
+                  resetCheckinDemoCycle(activeLoyaltyUser.userId, 695);
+                }}
+                className="px-2 py-2 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[10px] font-semibold text-emerald-800 flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset (695)</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Membership Progress Card */}
@@ -343,7 +641,9 @@ export const UserEarnPointsView: React.FC<{
       )}
 
       <div className="space-y-2.5">
-        {earningMethods.map((method) => {
+        {earningMethods
+          .filter((m) => m.methodKey !== 'consecutive_checkin' && m.methodKey !== 'campaign')
+          .map((method) => {
           const actionLabel =
             method.methodKey === 'daily_checkin' || method.methodKey === 'consecutive_checkin'
               ? 'Open Check-in'

@@ -7,9 +7,11 @@ import {
   ChevronRight,
   DollarSign,
   Flame,
+  Gift,
   Layers,
   LayoutDashboard,
   LayoutTemplate,
+  Lock,
   Megaphone,
   Menu,
   MessageSquareText,
@@ -21,6 +23,7 @@ import {
   SlidersHorizontal,
   Store,
   Tag,
+  Ticket,
   Users,
   X,
 } from 'lucide-react';
@@ -53,7 +56,10 @@ import { Phase4DeepLink } from './phase4/Phase4SharedUi';
 import { RefundManagementPage } from './phase4/RefundManagementPage';
 import { TransactionDashboardPage } from './phase4/TransactionDashboardPage';
 import { useTopGo } from '../../context/TopGoContext';
+import { canRoleViewMenu } from '../../data/platformMenus';
 import { TopGoLogo } from '../shared/TopGoBrand';
+import { AllCampaignsPage } from './AllCampaignsPage';
+import { CouponManagementPage } from './CouponManagementPage';
 import { PlatformAnalytics } from './PlatformAnalytics';
 import { PlatformCategoryArchitecture } from './PlatformCategoryArchitecture';
 import { PlatformCheckinManagement } from './PlatformCheckinManagement';
@@ -94,28 +100,20 @@ const SIDEBAR_GROUPS: NavGroup[] = [
     icon: <Award className="w-4 h-4" />,
     children: [
       { id: 'loyalty_dashboard', label: 'Loyalty Dashboard' },
-      { id: 'loyalty_settings', label: 'Points Settings' },
       { id: 'loyalty_earning', label: 'Earn Points Settings' },
       { id: 'loyalty_ledger', label: 'Points Ledger' },
       { id: 'loyalty_membership', label: 'Membership Management' },
-      { id: 'loyalty_rewards', label: 'Rewards Management' },
-      { id: 'loyalty_redemptions', label: 'Redemption Management' },
-      { id: 'loyalty_settlement', label: 'Merchant Settlement' },
-      { id: 'loyalty_reports', label: 'Points Reports' },
     ],
   },
   {
-    id: 'campaign_rewards',
-    label: 'Campaign & Rewards',
+    id: 'campaign_management',
+    label: 'Campaign Management',
     icon: <Flame className="w-4 h-4" />,
-    children: [
-      { id: 'campaign_dashboard', label: 'Dashboard' },
-      { id: 'campaign_merchants', label: 'Merchant Approval' },
-      { id: 'campaign_campaigns', label: 'Campaign Review' },
-      { id: 'campaign_score_settings', label: 'Score Settings' },
-      { id: 'campaign_reward_settings', label: 'Reward Settings' },
-      { id: 'campaign_reports', label: 'Reports & Analytics' },
-    ],
+  },
+  {
+    id: 'coupon_management',
+    label: 'Coupon Management',
+    icon: <Ticket className="w-4 h-4" />,
   },
   {
     id: 'platform_configuration',
@@ -270,7 +268,6 @@ export const PlatformShell: React.FC = () => {
   const [phase4DeepLinkId, setPhase4DeepLinkId] = useState<string | undefined>(undefined);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     loyalty_rewards: true,
-    campaign_rewards: true,
     platform_configuration: true,
     product_catalog: true,
     business_rules: true,
@@ -284,6 +281,33 @@ export const PlatformShell: React.FC = () => {
     settings: false,
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [previewRoleId, setPreviewRoleId] = useState<string | null>(null);
+
+  const effectiveRoleId = previewRoleId ?? 'role_super';
+  const effectiveRole =
+    state.roles.find((r) => r.id === effectiveRoleId) ??
+    state.roles.find((r) => r.id === 'role_super');
+
+  const visibleSidebarGroups = SIDEBAR_GROUPS.map((group) => {
+    if (!group.children) {
+      return canRoleViewMenu(effectiveRole, group.id) ? group : null;
+    }
+    const allowedChildren = group.children.filter((child) =>
+      canRoleViewMenu(effectiveRole, child.id)
+    );
+    if (allowedChildren.length === 0) return null;
+    return { ...group, children: allowedChildren };
+  }).filter(Boolean) as NavGroup[];
+
+  const isCurrentSectionAllowed = canRoleViewMenu(effectiveRole, activeSection);
+
+  const firstAllowedSectionId = (() => {
+    for (const g of visibleSidebarGroups) {
+      if (!g.children) return g.id;
+      if (g.children.length > 0) return g.children[0].id;
+    }
+    return 'overview';
+  })();
 
   const navigateTo = (id: string) => {
     const resolvedId =
@@ -341,7 +365,7 @@ export const PlatformShell: React.FC = () => {
         aria-label="Platform CMS sidebar"
         className="flex-1 overflow-y-auto p-3 space-y-0.5"
       >
-        {SIDEBAR_GROUPS.map((group) => {
+        {visibleSidebarGroups.map((group) => {
           if (!group.children) {
             const active = activeSection === group.id;
             return (
@@ -420,7 +444,7 @@ export const PlatformShell: React.FC = () => {
     </div>
   );
 
-  if (activeSection === 'home_builder') {
+  if (activeSection === 'home_builder' && isCurrentSectionAllowed) {
     return (
       <PlatformHomepageBuilder
         onExitBuilder={() => navigateTo(lastCmsSection || 'home_banners')}
@@ -478,7 +502,24 @@ export const PlatformShell: React.FC = () => {
                     <p className="text-xs font-semibold text-slate-900 leading-tight">
                       {adminName}
                     </p>
-                    <p className="text-[11px] text-slate-500 leading-tight">Super Admin</p>
+                    <select
+                      aria-label="Preview role permissions"
+                      value={previewRoleId ?? 'role_super'}
+                      onChange={(e) =>
+                        setPreviewRoleId(
+                          e.target.value === 'role_super' ? null : e.target.value
+                        )
+                      }
+                      className={`text-[11px] leading-tight bg-transparent text-right cursor-pointer focus:outline-none ${
+                        previewRoleId ? 'text-orange-600 font-semibold' : 'text-slate-500'
+                      }`}
+                    >
+                      {state.roles.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="w-8 h-8 rounded-lg bg-orange-500 text-white font-display font-bold text-xs flex items-center justify-center">
                     {adminInitials}
@@ -490,6 +531,64 @@ export const PlatformShell: React.FC = () => {
         </header>
 
         <main className="p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          {previewRoleId && (
+            <div className="mb-5 rounded-xl bg-orange-50 border border-orange-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-orange-900">
+                Previewing sidebar as{' '}
+                <strong className="font-semibold">{effectiveRole?.name}</strong>
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewRoleId(null);
+                    navigateTo('settings_roles');
+                  }}
+                  className="font-semibold text-orange-700 hover:underline cursor-pointer"
+                >
+                  Back to Menu Permissions
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!isCurrentSectionAllowed ? (
+            <div className="bg-white rounded-xl border border-slate-200 p-10 text-center max-w-lg mx-auto mt-8 space-y-3">
+              <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+                <Lock className="w-5 h-5" />
+              </div>
+              <h2 className="font-display font-bold text-slate-900 text-lg">
+                No Access
+              </h2>
+              <p className="text-xs text-slate-500">
+                The <span className="font-semibold text-slate-700">{effectiveRole?.name}</span> role does not have permission to view this menu.
+              </p>
+              <div className="flex items-center justify-center gap-2 pt-2">
+                {visibleSidebarGroups.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => navigateTo(firstAllowedSectionId)}
+                    className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Go to Allowed Menu
+                  </button>
+                )}
+                {previewRoleId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewRoleId(null);
+                      navigateTo('settings_roles');
+                    }}
+                    className="px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Exit Preview
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
           {activeSection === 'overview' && (
             <PlatformOverview onNavigate={navigateTo} />
           )}
@@ -514,7 +613,12 @@ export const PlatformShell: React.FC = () => {
             />
           )}
 
-          {activeSection.startsWith('campaign_') && (
+          {activeSection === 'campaign_management' && <AllCampaignsPage />}
+
+          {activeSection === 'coupon_management' && <CouponManagementPage />}
+
+          {activeSection.startsWith('campaign_') &&
+            activeSection !== 'campaign_management' && (
             <PlatformCampaignModules
               section={activeSection as PlatformCampaignSectionId}
               onNavigate={navigateTo}
@@ -659,7 +763,13 @@ export const PlatformShell: React.FC = () => {
             activeSection.startsWith('mkt_') ||
             activeSection.startsWith('finance_') ||
             activeSection.startsWith('settings_')) && (
-            <PlatformCoreModules section={activeSection} />
+            <PlatformCoreModules
+              section={activeSection}
+              previewRoleId={previewRoleId}
+              onPreviewRole={setPreviewRoleId}
+            />
+          )}
+            </>
           )}
         </main>
       </div>

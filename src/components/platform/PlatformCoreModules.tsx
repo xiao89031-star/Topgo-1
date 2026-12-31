@@ -3,10 +3,13 @@ import { Plus, RotateCcw, Search, Store } from 'lucide-react';
 import { useTopGo } from '../../context/TopGoContext';
 import { Language } from '../../types/topgo';
 import { StatusLabel } from '../shared/TopGoBrand';
+import { MenuPermissionsPage } from './MenuPermissionsPage';
 
 export const PlatformCoreModules: React.FC<{
   section: string;
-}> = ({ section }) => {
+  previewRoleId?: string | null;
+  onPreviewRole?: (roleId: string | null) => void;
+}> = ({ section, previewRoleId, onPreviewRole }) => {
   const {
     state,
     setMerchantStatus,
@@ -24,6 +27,7 @@ export const PlatformCoreModules: React.FC<{
     updatePlatformSettings,
     addAdminAccount,
     toggleAdminAccountStatus,
+    updateAdminAccountRole,
     resetDemoData,
     showToast,
   } = useTopGo();
@@ -1037,7 +1041,21 @@ export const PlatformCoreModules: React.FC<{
                     <p className="text-slate-500">{a.email}</p>
                   </td>
                   <td className="px-4 py-3 text-slate-700">
-                    {state.roles.find((r) => r.id === a.roleId)?.name}
+                    <select
+                      value={a.roleId}
+                      disabled={a.id === 'adm_1'}
+                      onChange={(e) => {
+                        updateAdminAccountRole(a.id, e.target.value);
+                        showToast(`Updated role for ${a.name}.`);
+                      }}
+                      className="px-2.5 py-1 border border-slate-200 rounded-md text-xs bg-white disabled:bg-slate-50 disabled:text-slate-500"
+                    >
+                      {state.roles.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
                   </td>
                   <td className="px-4 py-3 text-slate-500">{a.lastActive}</td>
                   <td className="px-4 py-3">
@@ -1063,32 +1081,10 @@ export const PlatformCoreModules: React.FC<{
 
   if (section === 'settings_roles') {
     return (
-      <div className="space-y-5">
-        <div>
-          <h1 className="font-display font-bold text-slate-900 text-xl">
-            Roles & Permissions
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Role-based access matrix enforcing strict Platform vs Merchant separation
-          </p>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {state.roles.map((r) => (
-            <div
-              key={r.id}
-              className="bg-white rounded-xl border border-slate-200 p-5 space-y-3"
-            >
-              <h2 className="font-display font-bold text-slate-900 text-sm">{r.name}</h2>
-              <p className="text-xs text-slate-500">{r.description}</p>
-              <ul className="space-y-1 text-xs text-slate-700 pt-2 border-t border-slate-100">
-                {r.permissions.map((perm) => (
-                  <li key={perm}>· {perm}</li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      </div>
+      <MenuPermissionsPage
+        previewRoleId={previewRoleId}
+        onPreviewRole={onPreviewRole}
+      />
     );
   }
 

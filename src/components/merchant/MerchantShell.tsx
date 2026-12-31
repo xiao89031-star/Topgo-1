@@ -48,7 +48,6 @@ type MerchantTab =
   | 'loyalty_dashboard'
   | 'loyalty_my_rewards'
   | 'loyalty_redemptions'
-  | 'loyalty_settlement'
   | 'bookings'
   | 'customer_requests'
   | 'checkin_verification'
@@ -87,7 +86,6 @@ const MERCHANT_LOYALTY_SUBITEMS: { id: MerchantLoyaltySection; label: string }[]
   { id: 'loyalty_dashboard', label: 'Rewards Dashboard' },
   { id: 'loyalty_my_rewards', label: 'My Rewards' },
   { id: 'loyalty_redemptions', label: 'Redemption Management' },
-  { id: 'loyalty_settlement', label: 'Settlement Summary' },
 ];
 
 const MERCHANT_CAMPAIGN_SUBITEMS: { id: MerchantCampaignSectionId; label: string }[] = [

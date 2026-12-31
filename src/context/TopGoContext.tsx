@@ -251,6 +251,10 @@ interface TopGoContextValue {
   toggleUserAccountStatus: (userId: string) => void;
   addAdminAccount: (acc: Omit<AdminAccount, 'id' | 'lastActive'>) => void;
   toggleAdminAccountStatus: (id: string) => void;
+  updateAdminAccountRole: (id: string, roleId: string) => void;
+  updateRoleVisibleMenus: (roleId: string, menuIds: string[]) => void;
+  addRole: (role: { name: string; description: string; visibleMenus?: string[] }) => string;
+  deleteRole: (roleId: string) => void;
   saveMerchantStaff: (staff: Omit<MerchantStaff, 'id'> & { id?: string }) => void;
   toggleMerchantStaffStatus: (id: string) => void;
 }
@@ -1598,6 +1602,58 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }));
     };
 
+    const updateAdminAccountRole = (id: string, roleId: string) => {
+      setState((prev) => ({
+        ...prev,
+        adminAccounts: prev.adminAccounts.map((a) =>
+          a.id === id ? { ...a, roleId } : a
+        ),
+      }));
+    };
+
+    const updateRoleVisibleMenus = (roleId: string, menuIds: string[]) => {
+      setState((prev) => ({
+        ...prev,
+        roles: prev.roles.map((r) =>
+          r.id === roleId
+            ? {
+                ...r,
+                visibleMenus: roleId === 'role_super' ? ['*'] : Array.from(new Set(menuIds)),
+              }
+            : r
+        ),
+      }));
+    };
+
+    const addRole: TopGoContextValue['addRole'] = ({ name, description, visibleMenus }) => {
+      const id = makeId('role');
+      setState((prev) => ({
+        ...prev,
+        roles: [
+          ...prev.roles,
+          {
+            id,
+            name: name.trim(),
+            description: description.trim() || 'Custom Platform CMS role',
+            permissions: ['dashboard.read'],
+            visibleMenus: visibleMenus ?? ['overview'],
+          },
+        ],
+      }));
+      return id;
+    };
+
+    const deleteRole = (roleId: string) => {
+      if (roleId === 'role_super') return;
+      setState((prev) => ({
+        ...prev,
+        roles: prev.roles.filter((r) => r.id !== roleId),
+        adminAccounts: prev.adminAccounts.map((a) =>
+          a.roleId === roleId ? { ...a, roleId: 'role_viewer' } : a
+        ),
+      }));
+    };
+
     const saveMerchantStaff: TopGoContextValue['saveMerchantStaff'] = (staff) => {
       setState((prev) => {
         if (staff.id) {
@@ -1712,6 +1768,10 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       toggleUserAccountStatus,
       addAdminAccount,
       toggleAdminAccountStatus,
+      updateAdminAccountRole,
+      updateRoleVisibleMenus,
+      addRole,
+      deleteRole,
       adminSession,
       setAdminAuth,
       logoutAdmin,

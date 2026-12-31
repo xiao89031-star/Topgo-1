@@ -77,7 +77,7 @@ export const UserHome: React.FC<{
     communityFeedPosts,
     toggleSavedShop,
   } = useTopGo();
-  const { pointsSettings, earningMethods, activeLoyaltyUser } = useLoyaltyPrototype();
+  const { pointsSettings, checkinConfig, activeLoyaltyUser } = useLoyaltyPrototype();
   const { publishedComponents, resolveComponentItems } = useVisualHomepageBuilder();
   const {
     campaigns,
@@ -98,8 +98,13 @@ export const UserHome: React.FC<{
     (c) => c.userId === campaignUser.id && c.status === 'available'
   ).length;
 
-  const dailyCheckinPts =
-    earningMethods.find((m) => m.methodKey === 'daily_checkin')?.pointsAmount ?? 5;
+  const dailyCheckinPts = checkinConfig.streakEnabled
+    ? checkinConfig.dayRewards[
+        activeLoyaltyUser.consecutiveDays >= 7
+          ? 0
+          : Math.max(0, activeLoyaltyUser.consecutiveDays)
+      ] ?? 0
+    : checkinConfig.dayRewards[0] ?? 0;
 
   const [searchText, setSearchText] = useState('');
   const [bannerIdx, setBannerIdx] = useState(0);

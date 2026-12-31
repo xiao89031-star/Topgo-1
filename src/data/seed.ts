@@ -2290,7 +2290,7 @@ export const INITIAL_TOPGO_STATE: TopGoState = {
   membershipLevels: [
     {
       id: 'tier_member',
-      name: { en: 'Standard Member', zh: '普通会员', km: 'សមាជិកធម្មតា' },
+      name: { en: 'Bronze Tier', zh: '青铜会员', km: 'សមាជិកសំរិទ្ធ' },
       benefits: ['Access to approved merchant deals and bookings'],
       upgradeRequirement: 'Pending platform configuration',
       minPointsRequired: null,

@@ -34,8 +34,7 @@ import { SafeImage } from '../shared/TopGoBrand';
 export type MerchantLoyaltySection =
   | 'loyalty_dashboard'
   | 'loyalty_my_rewards'
-  | 'loyalty_redemptions'
-  | 'loyalty_settlement';
+  | 'loyalty_redemptions';
 
 function MerchantRewardStatusPill({ status }: { status: LoyaltyRewardStatus }) {
   const styles: Record<LoyaltyRewardStatus, string> = {
@@ -63,7 +62,6 @@ export const MerchantLoyaltyPrototype: React.FC<{
     rewards,
     vouchers,
     transactions,
-    settlements,
     saveMerchantReward,
     verifyVoucherCode,
     confirmVoucherRedemption,
@@ -82,10 +80,6 @@ export const MerchantLoyaltyPrototype: React.FC<{
   const merchantVouchers = useMemo(
     () => vouchers.filter((v) => v.merchantId === merchant.id),
     [vouchers, merchant.id]
-  );
-  const merchantSettlements = useMemo(
-    () => settlements.filter((s) => s.merchantId === merchant.id),
-    [settlements, merchant.id]
   );
 
   // ---- My Rewards Create/Edit Drawer ----
@@ -217,9 +211,7 @@ export const MerchantLoyaltyPrototype: React.FC<{
     const redeemedVouchers = merchantVouchers.filter(
       (v) => v.status === 'Redeemed'
     );
-    const totalRedemptionsCount =
-      merchantSettlements.reduce((s, r) => s + r.redemptionQuantity, 0) ||
-      redeemedVouchers.length;
+    const totalRedemptionsCount = redeemedVouchers.length;
 
     const kpis = [
       {
@@ -1192,134 +1184,5 @@ export const MerchantLoyaltyPrototype: React.FC<{
     );
   }
 
-  // ============================================================================
-  // 5.4 SETTLEMENT SUMMARY
-  // ============================================================================
-  const totalRedemptions = merchantSettlements.reduce(
-    (s, r) => s + r.redemptionQuantity,
-    0
-  );
-  const totalContribution = merchantSettlements.reduce(
-    (s, r) => s + r.merchantContribution,
-    0
-  );
-  const totalSubsidy = merchantSettlements.reduce(
-    (s, r) => s + r.platformSubsidy,
-    0
-  );
-  const pendingSettlement = merchantSettlements
-    .filter((s) => s.settlementStatus === 'Pending')
-    .reduce((s, r) => s + r.settlementAmount, 0);
-  const completedSettlement = merchantSettlements
-    .filter((s) => s.settlementStatus === 'Completed')
-    .reduce((s, r) => s + r.settlementAmount, 0);
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display font-bold text-slate-900 text-xl">
-          Settlement Summary — {merchant.name}
-        </h1>
-        <p className="text-xs text-slate-500 mt-0.5">
-          Simulated partner contribution and Platform CMS subsidy payout summary.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
-          <span className="text-xs text-slate-500">Total Redemptions</span>
-          <p className="font-display font-bold text-2xl text-slate-900 mt-1 tabular-nums">
-            {totalRedemptions}
-          </p>
-        </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
-          <span className="text-xs text-slate-500">Merchant Contribution</span>
-          <p className="font-display font-bold text-2xl text-slate-900 mt-1 tabular-nums">
-            ${totalContribution.toFixed(2)}
-          </p>
-        </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
-          <span className="text-xs text-slate-500">Platform Subsidy</span>
-          <p className="font-display font-bold text-2xl text-orange-600 mt-1 tabular-nums">
-            ${totalSubsidy.toFixed(2)}
-          </p>
-        </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
-          <span className="text-xs text-slate-500">Pending Settlement</span>
-          <p className="font-display font-bold text-2xl text-amber-600 mt-1 tabular-nums">
-            ${pendingSettlement.toFixed(2)}
-          </p>
-        </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
-          <span className="text-xs text-slate-500">Completed Settlement</span>
-          <p className="font-display font-bold text-2xl text-emerald-600 mt-1 tabular-nums">
-            ${completedSettlement.toFixed(2)}
-          </p>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center gap-2">
-          <DollarSign className="w-4 h-4 text-orange-600" />
-          <h2 className="font-display font-bold text-slate-900 text-sm">
-            Reward Settlement Breakdown
-          </h2>
-        </div>
-        <table className="w-full text-left text-xs min-w-[740px]">
-          <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
-            <tr>
-              <th className="px-4 py-3 font-semibold">Reward</th>
-              <th className="px-4 py-3 font-semibold">Period</th>
-              <th className="px-4 py-3 font-semibold text-right">Redemptions</th>
-              <th className="px-4 py-3 font-semibold text-right">Merchant Contribution</th>
-              <th className="px-4 py-3 font-semibold text-right">Platform Subsidy</th>
-              <th className="px-4 py-3 font-semibold text-right">Settlement Amount</th>
-              <th className="px-4 py-3 font-semibold">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {merchantSettlements.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="p-8 text-center text-slate-500">
-                  No settlement entries yet. Confirm a reward voucher redemption to generate settlement records.
-                </td>
-              </tr>
-            ) : (
-              merchantSettlements.map((s) => (
-                <tr key={s.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3 font-semibold text-slate-900">
-                    {s.rewardName}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-slate-500">{s.period}</td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums">
-                    {s.redemptionQuantity}
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums">
-                    ${s.merchantContribution.toFixed(2)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono text-orange-600 tabular-nums">
-                    ${s.platformSubsidy.toFixed(2)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 tabular-nums">
-                    ${s.settlementAmount.toFixed(2)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-                        s.settlementStatus === 'Completed'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : 'bg-amber-50 text-amber-800'
-                      }`}
-                    >
-                      {s.settlementStatus}
-                    </span>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
+  return null;
 };

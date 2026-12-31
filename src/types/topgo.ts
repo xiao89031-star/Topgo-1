@@ -689,6 +689,7 @@ export interface RolePermission {
   name: string;
   description: string;
   permissions: string[];
+  visibleMenus?: string[];
 }
 
 export interface AuditLog {

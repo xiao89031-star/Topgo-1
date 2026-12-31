@@ -29,7 +29,10 @@ import {
   Users,
 } from 'lucide-react';
 import { useCampaignRewards } from '../../context/CampaignRewardsContext';
-import { useLoyaltyPrototype } from '../../context/LoyaltyPrototypeContext';
+import {
+  getCheckinValidityStatus,
+  useLoyaltyPrototype,
+} from '../../context/LoyaltyPrototypeContext';
 import { useTopGo } from '../../context/TopGoContext';
 import { LANGUAGE_LABELS, t } from '../../logic/i18n';
 import { Language } from '../../types/topgo';
@@ -113,6 +116,8 @@ export const UserProfile: React.FC<{
 
   const {
     pointsSettings,
+    checkinConfig,
+    checkinSimulatedDate,
     earningMethods,
     membershipLevels,
     rewards: loyaltyRewards,
@@ -209,6 +214,7 @@ export const UserProfile: React.FC<{
   );
   const myPoints = activeLoyaltyUser.availablePoints;
   const dailyCheckinRule = earningMethods.find((m) => m.methodKey === 'daily_checkin');
+  const checkinValidity = getCheckinValidityStatus(checkinConfig, checkinSimulatedDate);
   const referralRule = earningMethods.find((m) => m.methodKey === 'referral');
   const prefs = userMeData?.preferences ?? {
     bookingUpdates: true,
@@ -1071,9 +1077,21 @@ export const UserProfile: React.FC<{
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 tabular-nums">
-                {activeLoyaltyUser.checkedInToday
+                {checkinValidity === 'inactive'
+                  ? 'Daily Check-in is paused'
+                  : checkinValidity === 'expired'
+                  ? `Expired on ${checkinConfig.endDate}`
+                  : activeLoyaltyUser.checkedInToday
                   ? 'Checked in today · Come back tomorrow'
-                  : `Today's reward: +${dailyCheckinRule?.pointsAmount ?? 5} pts`}
+                  : `Today's reward: +${
+                      checkinConfig.streakEnabled
+                        ? checkinConfig.dayRewards[
+                            activeLoyaltyUser.consecutiveDays >= 7
+                              ? 0
+                              : Math.max(0, activeLoyaltyUser.consecutiveDays)
+                          ] ?? 0
+                        : checkinConfig.dayRewards[0] ?? 0
+                    } pts`}
               </p>
             </div>
           </div>
@@ -1166,9 +1184,21 @@ export const UserProfile: React.FC<{
         {menuRow(
           <CalendarCheck className="w-4 h-4" />,
           t(language, 'dailyCheckin'),
-          activeLoyaltyUser.checkedInToday
+          checkinValidity !== 'active'
+            ? checkinValidity === 'expired'
+              ? 'Expired'
+              : 'Paused'
+            : activeLoyaltyUser.checkedInToday
             ? 'Checked In'
-            : `+${dailyCheckinRule?.pointsAmount ?? 5} pts / day`,
+            : `+${
+                checkinConfig.streakEnabled
+                  ? checkinConfig.dayRewards[
+                      activeLoyaltyUser.consecutiveDays >= 7
+                        ? 0
+                        : Math.max(0, activeLoyaltyUser.consecutiveDays)
+                    ] ?? 0
+                  : checkinConfig.dayRewards[0] ?? 0
+              } pts today`,
           () => setSubView('checkin')
         )}
         {menuRow(

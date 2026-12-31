@@ -85,6 +85,34 @@ export interface LoyaltyMembershipLevel {
   status: 'Active' | 'Inactive';
 }
 
+export interface DailyCheckinConfig {
+  enabled: boolean;
+  eligibleUsers: 'all' | 'selected_groups';
+  selectedUserGroups: string[];
+  timezone: string;
+  startDate: string;
+  endDate: string;
+  oneCheckinPerDay: boolean;
+  streakEnabled: boolean;
+  dayRewards: [number, number, number, number, number, number, number];
+  repeatCycle: boolean;
+  missedDayReset: boolean;
+  description: string;
+}
+
+export interface LoyaltyCheckinRecord {
+  id: string;
+  date: string;
+  timestamp: string;
+  cycleNumber: number;
+  cycleDay: number;
+  dailyPoints: number;
+  totalPoints: number;
+  balanceAfter: number;
+  status: 'Completed' | 'Day 7 Complete' | 'Streak Reset';
+  note?: string;
+}
+
 export interface LoyaltyUserProfile {
   userId: string;
   name: string;
@@ -100,9 +128,11 @@ export interface LoyaltyUserProfile {
   bookingsCount: number;
   couponsCount: number;
   consecutiveDays: number;
+  cycleNumber: number;
   checkedInToday: boolean;
   lastCheckinDate: string;
   weeklyCheckins: { dayLabel: string; completed: boolean; isToday?: boolean }[];
+  checkinHistory: LoyaltyCheckinRecord[];
   lastTransaction: string;
   lastTransactionDate: string;
 }
@@ -242,18 +272,152 @@ const INITIAL_POINTS_SETTINGS: LoyaltyPointsSettings = {
   maxPointsPerUser: 50000,
 };
 
+export const CHECKIN_TIMEZONES = [
+  { label: 'GMT+7 (Cambodia)', iana: 'Asia/Phnom_Penh' },
+  { label: 'GMT+7 (Bangkok)', iana: 'Asia/Bangkok' },
+  { label: 'GMT+7 (Ho Chi Minh)', iana: 'Asia/Ho_Chi_Minh' },
+  { label: 'GMT+8 (Singapore)', iana: 'Asia/Singapore' },
+  { label: 'UTC', iana: 'UTC' },
+] as const;
+
+export const CHECKIN_USER_GROUPS = [
+  'Bronze',
+  'Silver',
+  'Gold',
+  'New Users (First 30 Days)',
+] as const;
+
+export function getIanaTimezone(label: string): string {
+  return (
+    CHECKIN_TIMEZONES.find((tz) => tz.label === label)?.iana ?? 'Asia/Phnom_Penh'
+  );
+}
+
+export function getLocalDateForTimezone(tzLabel: string): string {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: getIanaTimezone(tzLabel),
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    return formatter.format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+export function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
+
+export function diffIsoDays(fromIso: string, toIso: string): number {
+  const [fy, fm, fd] = fromIso.split('-').map(Number);
+  const [ty, tm, td] = toIso.split('-').map(Number);
+  const fromMs = Date.UTC(fy, (fm || 1) - 1, fd || 1);
+  const toMs = Date.UTC(ty, (tm || 1) - 1, td || 1);
+  return Math.round((toMs - fromMs) / 86_400_000);
+}
+
+export function getCheckinValidityStatus(
+  config: DailyCheckinConfig,
+  referenceDateIso?: string
+): 'active' | 'inactive' | 'not_started' | 'expired' {
+  if (!config.enabled) return 'inactive';
+  const today = referenceDateIso || getLocalDateForTimezone(config.timezone);
+  if (config.startDate && today < config.startDate) return 'not_started';
+  if (config.endDate && today > config.endDate) return 'expired';
+  return 'active';
+}
+
+export function computeCheckinCycleTotal(config: DailyCheckinConfig): number {
+  return config.dayRewards.reduce((sum, pts) => sum + Math.max(0, pts), 0);
+}
+
+export function formatDayRewardRange(dayRewards: number[]): string {
+  const safe = dayRewards.map((v) => Math.max(0, v));
+  const min = Math.min(...safe);
+  const max = Math.max(...safe);
+  return min === max ? `${min} pts / day` : `${min}–${max} pts / day`;
+}
+
+const INITIAL_CHECKIN_CONFIG: DailyCheckinConfig = {
+  enabled: true,
+  eligibleUsers: 'all',
+  selectedUserGroups: ['Bronze', 'Silver', 'Gold'],
+  timezone: 'GMT+7 (Cambodia)',
+  startDate: '2026-01-01',
+  endDate: '2027-12-31',
+  oneCheckinPerDay: true,
+  streakEnabled: true,
+  dayRewards: [5, 10, 15, 20, 25, 30, 50],
+  repeatCycle: true,
+  missedDayReset: true,
+  description:
+    'Check in once per local calendar day to earn the exact points configured for each consecutive day (Day 1–Day 7).',
+};
+
+const TODAY_KH = getLocalDateForTimezone(INITIAL_CHECKIN_CONFIG.timezone);
+
+function buildInitialWeeklyCheckins(completedDays: number, checkedInToday: boolean) {
+  return Array.from({ length: 7 }, (_, idx) => {
+    const dayNum = idx + 1;
+    const completed = dayNum <= completedDays;
+    const isToday = checkedInToday
+      ? dayNum === completedDays
+      : dayNum === Math.min(7, completedDays + 1);
+    return {
+      dayLabel: `Day ${dayNum}`,
+      completed,
+      isToday,
+    };
+  });
+}
+
+function buildSeededHistory(
+  completedDays: number,
+  endingDateIso: string,
+  endingBalance: number,
+  dayRewards: readonly number[]
+): LoyaltyCheckinRecord[] {
+  const rows: LoyaltyCheckinRecord[] = [];
+  let bal = endingBalance;
+  for (let i = completedDays; i >= 1; i--) {
+    const offset = -(completedDays - i);
+    const date = shiftIsoDate(endingDateIso, offset);
+    const pts = Math.max(0, dayRewards[i - 1] ?? 0);
+    rows.push({
+      id: `ch_${date}_${i}`,
+      date,
+      timestamp: `${date} 08:20`,
+      cycleNumber: 1,
+      cycleDay: i,
+      dailyPoints: pts,
+      totalPoints: pts,
+      balanceAfter: bal,
+      status: i === 7 ? 'Day 7 Complete' : 'Completed',
+    });
+    bal -= pts;
+  }
+  return rows;
+}
+
 const INITIAL_EARNING_METHODS: LoyaltyEarningMethod[] = [
   {
     id: 'earn_daily_checkin',
     methodKey: 'daily_checkin',
-    label: 'Daily Check-in',
+    label: 'Daily Check-in Rewards',
     enabled: true,
     pointsAmount: 5,
-    pointsDisplayLabel: '5 pts / day',
-    triggerConditions: 'User taps Check In on the Daily Check-in screen (one check-in per day)',
+    pointsDisplayLabel: '5–50 pts / day',
+    triggerConditions: 'Once per day (GMT+7 Cambodia) · Day 1–7 total: 155 pts',
     dailyLimit: 1,
     monthlyLimit: 31,
-    description: 'Check in once daily in the TopGo app to collect instant loyalty points.',
+    description:
+      'Individual daily points schedule for Day 1 through Day 7 consecutive check-ins.',
     startDate: '2026-01-01',
     endDate: '2027-12-31',
     oneCheckinPerDay: true,
@@ -261,14 +425,15 @@ const INITIAL_EARNING_METHODS: LoyaltyEarningMethod[] = [
   {
     id: 'earn_consecutive_checkin',
     methodKey: 'consecutive_checkin',
-    label: 'Consecutive Check-in',
+    label: '7-Day Streak Schedule',
     enabled: true,
-    pointsAmount: 10,
-    pointsDisplayLabel: '10 pts bonus',
-    triggerConditions: 'Complete 7 consecutive daily check-ins without missing a calendar day',
+    pointsAmount: 50,
+    pointsDisplayLabel: 'Day 7: 50 pts',
+    triggerConditions: 'Consecutive Day 1–7 progression (shared check-in config)',
     dailyLimit: 1,
     monthlyLimit: 4,
-    description: 'Build a daily streak to unlock extra bonus points on milestone days.',
+    description:
+      'Linked to Daily Check-in Rewards. No separate bonus — each day awards its configured points.',
     startDate: '2026-01-01',
     endDate: '2027-12-31',
     consecutiveDaysRequired: 7,
@@ -339,22 +504,6 @@ const INITIAL_EARNING_METHODS: LoyaltyEarningMethod[] = [
     qualifyingActivityBonus: 25,
     qualifyingActivityRule: 'Friend completes first booking or claims first deal',
   },
-  {
-    id: 'earn_campaign',
-    methodKey: 'campaign',
-    label: 'Campaign',
-    enabled: true,
-    pointsAmount: 80,
-    pointsDisplayLabel: '80 pts campaign',
-    triggerConditions: 'Visit 2 partner cafés or restaurants during the weekend festival',
-    dailyLimit: 1,
-    monthlyLimit: 4,
-    description: 'Limited-time seasonal discovery challenges across Phnom Penh & Siem Reap.',
-    startDate: '2026-11-15',
-    endDate: '2026-12-31',
-    campaignName: 'Phnom Penh Heritage & Coffee Trail',
-    eligibilityConditions: 'Minimum $8 spend or verified check-in at 2 participating venues',
-  },
 ];
 
 const INITIAL_MEMBERSHIP_LEVELS: LoyaltyMembershipLevel[] = [
@@ -396,19 +545,6 @@ const INITIAL_MEMBERSHIP_LEVELS: LoyaltyMembershipLevel[] = [
     displayOrder: 3,
     status: 'Active',
   },
-  {
-    id: 'lvl_platinum',
-    name: 'Platinum',
-    icon: 'Gem',
-    pointsThreshold: 3500,
-    benefits: [
-      'VIP concierge reservation support in Phnom Penh & Siem Reap',
-      'Complimentary room or dessert upgrade when available',
-      'Zero-fee voucher validity extension requests',
-    ],
-    displayOrder: 4,
-    status: 'Active',
-  },
 ];
 
 const INITIAL_LOYALTY_USERS: LoyaltyUserProfile[] = [
@@ -427,19 +563,13 @@ const INITIAL_LOYALTY_USERS: LoyaltyUserProfile[] = [
     bookingsCount: 6,
     couponsCount: 2,
     consecutiveDays: 6,
+    cycleNumber: 1,
     checkedInToday: false,
-    lastCheckinDate: '2026-12-02',
-    weeklyCheckins: [
-      { dayLabel: 'Mon', completed: true },
-      { dayLabel: 'Tue', completed: true },
-      { dayLabel: 'Wed', completed: true },
-      { dayLabel: 'Thu', completed: true },
-      { dayLabel: 'Fri', completed: true },
-      { dayLabel: 'Sat', completed: true },
-      { dayLabel: 'Sun', completed: false, isToday: true },
-    ],
+    lastCheckinDate: shiftIsoDate(TODAY_KH, -1),
+    weeklyCheckins: buildInitialWeeklyCheckins(6, false),
+    checkinHistory: buildSeededHistory(6, shiftIsoDate(TODAY_KH, -1), 680, INITIAL_CHECKIN_CONFIG.dayRewards),
     lastTransaction: '+10 pts · Write a Review (Brown Roastery BKK1)',
-    lastTransactionDate: '2026-12-02 16:40',
+    lastTransactionDate: `${shiftIsoDate(TODAY_KH, -1)} 16:40`,
   },
   {
     userId: 'u_lin',
@@ -450,25 +580,19 @@ const INITIAL_LOYALTY_USERS: LoyaltyUserProfile[] = [
     availablePoints: 1840,
     totalEarned: 2490,
     totalRedeemed: 650,
-    earnedToday: 5,
+    earnedToday: 20,
     savedPlaces: 5,
     reviewsCount: 14,
     bookingsCount: 9,
     couponsCount: 3,
     consecutiveDays: 4,
+    cycleNumber: 2,
     checkedInToday: true,
-    lastCheckinDate: '2026-12-03',
-    weeklyCheckins: [
-      { dayLabel: 'Mon', completed: false },
-      { dayLabel: 'Tue', completed: true },
-      { dayLabel: 'Wed', completed: true },
-      { dayLabel: 'Thu', completed: true },
-      { dayLabel: 'Fri', completed: true, isToday: true },
-      { dayLabel: 'Sat', completed: false },
-      { dayLabel: 'Sun', completed: false },
-    ],
-    lastTransaction: '+5 pts · Daily Check-in',
-    lastTransactionDate: '2026-12-03 08:15',
+    lastCheckinDate: TODAY_KH,
+    weeklyCheckins: buildInitialWeeklyCheckins(4, true),
+    checkinHistory: buildSeededHistory(4, TODAY_KH, 1840, INITIAL_CHECKIN_CONFIG.dayRewards),
+    lastTransaction: '+20 pts · Daily Check-in (Day 4)',
+    lastTransactionDate: `${TODAY_KH} 08:15`,
   },
   {
     userId: 'u_sophea',
@@ -485,19 +609,13 @@ const INITIAL_LOYALTY_USERS: LoyaltyUserProfile[] = [
     bookingsCount: 3,
     couponsCount: 1,
     consecutiveDays: 2,
+    cycleNumber: 1,
     checkedInToday: false,
-    lastCheckinDate: '2026-12-02',
-    weeklyCheckins: [
-      { dayLabel: 'Mon', completed: false },
-      { dayLabel: 'Tue', completed: false },
-      { dayLabel: 'Wed', completed: true },
-      { dayLabel: 'Thu', completed: true },
-      { dayLabel: 'Fri', completed: false, isToday: true },
-      { dayLabel: 'Sat', completed: false },
-      { dayLabel: 'Sun', completed: false },
-    ],
+    lastCheckinDate: shiftIsoDate(TODAY_KH, -1),
+    weeklyCheckins: buildInitialWeeklyCheckins(2, false),
+    checkinHistory: buildSeededHistory(2, shiftIsoDate(TODAY_KH, -1), 320, INITIAL_CHECKIN_CONFIG.dayRewards),
     lastTransaction: '-150 pts · Redeemed Iced Signature Latte',
-    lastTransactionDate: '2026-11-30 14:20',
+    lastTransactionDate: `${shiftIsoDate(TODAY_KH, -2)} 14:20`,
   },
   {
     userId: 'u_alex',
@@ -514,19 +632,13 @@ const INITIAL_LOYALTY_USERS: LoyaltyUserProfile[] = [
     bookingsCount: 11,
     couponsCount: 2,
     consecutiveDays: 5,
+    cycleNumber: 3,
     checkedInToday: true,
-    lastCheckinDate: '2026-12-03',
-    weeklyCheckins: [
-      { dayLabel: 'Mon', completed: true },
-      { dayLabel: 'Tue', completed: true },
-      { dayLabel: 'Wed', completed: true },
-      { dayLabel: 'Thu', completed: true },
-      { dayLabel: 'Fri', completed: true, isToday: true },
-      { dayLabel: 'Sat', completed: false },
-      { dayLabel: 'Sun', completed: false },
-    ],
+    lastCheckinDate: TODAY_KH,
+    weeklyCheckins: buildInitialWeeklyCheckins(5, true),
+    checkinHistory: buildSeededHistory(5, TODAY_KH, 3650, INITIAL_CHECKIN_CONFIG.dayRewards),
     lastTransaction: '+25 pts · Completed Booking at Malis',
-    lastTransactionDate: '2026-12-03 11:05',
+    lastTransactionDate: `${TODAY_KH} 11:05`,
   },
 ];
 
@@ -856,7 +968,7 @@ const INITIAL_TRANSACTIONS: LoyaltyTransaction[] = [
     direction: 'Earned',
     points: 100,
     balanceAfter: 3625,
-    description: 'Platinum welcome adjustment — Hospitality VIP migration',
+    description: 'Gold welcome adjustment — Hospitality VIP migration',
     date: '2026-11-25 10:00',
     actor: 'Ram (Super Admin)',
   },
@@ -1037,6 +1149,7 @@ const INITIAL_TREND_SERIES: LoyaltyTrendPoint[] = [
 
 interface LoyaltyPrototypeContextValue {
   pointsSettings: LoyaltyPointsSettings;
+  checkinConfig: DailyCheckinConfig;
   earningMethods: LoyaltyEarningMethod[];
   membershipLevels: LoyaltyMembershipLevel[];
   loyaltyUsers: LoyaltyUserProfile[];
@@ -1047,6 +1160,7 @@ interface LoyaltyPrototypeContextValue {
   trendSeries: LoyaltyTrendPoint[];
 
   activeLoyaltyUser: LoyaltyUserProfile;
+  checkinSimulatedDate: string;
   getUserMembershipStatus: (points: number) => {
     currentLevel: LoyaltyMembershipLevel;
     nextLevel: LoyaltyMembershipLevel | null;
@@ -1056,6 +1170,7 @@ interface LoyaltyPrototypeContextValue {
 
   // Platform CMS actions
   updatePointsSettings: (next: LoyaltyPointsSettings) => void;
+  updateCheckinConfig: (next: DailyCheckinConfig) => { ok: boolean; error?: string };
   updateEarningMethod: (updated: LoyaltyEarningMethod) => void;
   adjustUserPoints: (params: {
     userId: string;
@@ -1105,8 +1220,13 @@ interface LoyaltyPrototypeContextValue {
     awardedPoints?: number;
     bonusAwarded?: number;
     newStreak?: number;
+    cycleNumber?: number;
+    day7Completed?: boolean;
+    streakReset?: boolean;
     error?: string;
   };
+  advanceCheckinDay: (userId?: string, daysToSkip?: number) => void;
+  resetCheckinDemoCycle: (userId?: string, startPoints?: number) => void;
   redeemUserReward: (
     rewardId: string,
     userId?: string
@@ -1145,6 +1265,9 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
 
   const [pointsSettings, setPointsSettings] =
     useState<LoyaltyPointsSettings>(INITIAL_POINTS_SETTINGS);
+  const [checkinConfig, setCheckinConfig] =
+    useState<DailyCheckinConfig>(INITIAL_CHECKIN_CONFIG);
+  const [checkinDayOffset, setCheckinDayOffset] = useState<number>(0);
   const [earningMethods, setEarningMethods] =
     useState<LoyaltyEarningMethod[]>(INITIAL_EARNING_METHODS);
   const [membershipLevels, setMembershipLevels] =
@@ -1158,6 +1281,11 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
   const [settlements, setSettlements] =
     useState<LoyaltySettlementRecord[]>(INITIAL_SETTLEMENTS);
   const [trendSeries, setTrendSeries] = useState<LoyaltyTrendPoint[]>(INITIAL_TREND_SERIES);
+
+  const checkinSimulatedDate = useMemo(
+    () => shiftIsoDate(getLocalDateForTimezone(checkinConfig.timezone), checkinDayOffset),
+    [checkinConfig.timezone, checkinDayOffset]
+  );
 
   const activeLoyaltyUser = useMemo(() => {
     return (
@@ -1224,13 +1352,108 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
     [showToast]
   );
 
+  const updateCheckinConfig: LoyaltyPrototypeContextValue['updateCheckinConfig'] =
+    useCallback(
+      (next) => {
+        if (!next.startDate || !next.endDate) {
+          return { ok: false, error: 'Start Date and End Date are required.' };
+        }
+        if (next.endDate < next.startDate) {
+          return { ok: false, error: 'End Date cannot be earlier than Start Date.' };
+        }
+        if (next.dayRewards.some((pts) => !Number.isFinite(pts) || pts < 0)) {
+          return { ok: false, error: 'Reward points for every day must be 0 or greater.' };
+        }
+        if (
+          next.eligibleUsers === 'selected_groups' &&
+          next.selectedUserGroups.length === 0
+        ) {
+          return {
+            ok: false,
+            error: 'Select at least one eligible user group or switch to All Registered Users.',
+          };
+        }
+
+        const sanitized: DailyCheckinConfig = {
+          ...next,
+          dayRewards: next.dayRewards.map((pts) =>
+            Math.floor(pts)
+          ) as DailyCheckinConfig['dayRewards'],
+          description:
+            next.description.trim() ||
+            'Check in once per local calendar day to earn the exact points configured for each consecutive day (Day 1–Day 7).',
+        };
+
+        setCheckinConfig(sanitized);
+
+        const day1Pts = sanitized.dayRewards[0];
+        const day7Pts = sanitized.dayRewards[6];
+        const cycleTotal = computeCheckinCycleTotal(sanitized);
+        const rangeLabel = sanitized.streakEnabled
+          ? formatDayRewardRange(sanitized.dayRewards)
+          : `${day1Pts} pts / day`;
+
+        setEarningMethods((prev) =>
+          prev.map((m) => {
+            if (m.methodKey === 'daily_checkin') {
+              return {
+                ...m,
+                label: 'Daily Check-in Rewards',
+                enabled: sanitized.enabled,
+                pointsAmount: day1Pts,
+                pointsDisplayLabel: rangeLabel,
+                triggerConditions: `${sanitized.oneCheckinPerDay ? 'Once per day' : 'Multiple check-ins allowed'} (${sanitized.timezone}) · ${sanitized.streakEnabled ? `Day 1–7 total: ${cycleTotal} pts` : '7-day streak disabled'}`,
+                dailyLimit: sanitized.oneCheckinPerDay ? 1 : 99,
+                monthlyLimit: sanitized.oneCheckinPerDay ? 31 : 300,
+                description: sanitized.description,
+                startDate: sanitized.startDate,
+                endDate: sanitized.endDate,
+                oneCheckinPerDay: sanitized.oneCheckinPerDay,
+              };
+            }
+            if (m.methodKey === 'consecutive_checkin') {
+              return {
+                ...m,
+                label: '7-Day Streak Schedule',
+                enabled: sanitized.enabled && sanitized.streakEnabled,
+                pointsAmount: day7Pts,
+                pointsDisplayLabel: `Day 7: ${day7Pts} pts`,
+                triggerConditions: sanitized.streakEnabled
+                  ? `Day 1–7 schedule (${sanitized.missedDayReset ? 'missed day resets to Day 1' : 'streak preserved'} · ${sanitized.repeatCycle ? 'repeats cycle' : 'single cycle'})`
+                  : '7-day streak is currently disabled',
+                dailyLimit: 1,
+                monthlyLimit: 4,
+                description:
+                  'Linked to Daily Check-in Rewards. No separate bonus — each day awards its configured points.',
+                startDate: sanitized.startDate,
+                endDate: sanitized.endDate,
+                consecutiveDaysRequired: 7,
+                resetRule: sanitized.missedDayReset
+                  ? 'Resets streak counter to Day 1 only (never deducts points)'
+                  : 'Consecutive streak counter preserved on missed days',
+              };
+            }
+            return m;
+          })
+        );
+
+        showToast(
+          sanitized.streakEnabled
+            ? `Saved Daily Check-in Rewards (${rangeLabel} · 7-day total: ${cycleTotal} pts).`
+            : `Saved Daily Check-in Rewards (${day1Pts} pts/day · 7-day streak disabled).`
+        );
+        return { ok: true };
+      },
+      [showToast]
+    );
+
   const updateEarningMethod = useCallback(
     (updated: LoyaltyEarningMethod) => {
       let displayLabel = `${updated.pointsAmount} pts`;
       if (updated.methodKey === 'daily_checkin') {
         displayLabel = `${updated.pointsAmount} pts / day`;
       } else if (updated.methodKey === 'consecutive_checkin') {
-        displayLabel = `${updated.pointsAmount} pts bonus`;
+        displayLabel = `+${updated.pointsAmount} pts bonus`;
       } else if (updated.methodKey === 'write_review') {
         displayLabel = `${updated.pointsAmount} pts / review`;
       } else if (updated.methodKey === 'upload_photos') {
@@ -1637,140 +1860,270 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
             error: 'Loyalty System is currently paused by Platform Admin.',
           };
         }
-        const dailyRule = earningMethods.find(
-          (m) => m.methodKey === 'daily_checkin'
-        );
-        const streakRule = earningMethods.find(
-          (m) => m.methodKey === 'consecutive_checkin'
-        );
-        if (!dailyRule || !dailyRule.enabled) {
+        const validity = getCheckinValidityStatus(checkinConfig, checkinSimulatedDate);
+        if (validity === 'inactive') {
           return {
             ok: false,
-            error: 'Daily Check-in earning rule is currently disabled.',
+            error: 'Daily Check-in Rewards rule is currently Inactive.',
           };
         }
+        if (validity === 'not_started') {
+          return {
+            ok: false,
+            error: `Daily Check-in Rewards starts on ${checkinConfig.startDate} (${checkinConfig.timezone}).`,
+          };
+        }
+        if (validity === 'expired') {
+          return {
+            ok: false,
+            error: `Daily Check-in Rewards expired on ${checkinConfig.endDate} (${checkinConfig.timezone}).`,
+          };
+        }
+
         const target =
           loyaltyUsers.find((u) => u.userId === (userId || activeLoyaltyUser.userId)) ??
           activeLoyaltyUser;
-        if (target.checkedInToday && (dailyRule.oneCheckinPerDay ?? true)) {
+
+        const alreadyCheckedInThisDate =
+          target.checkedInToday ||
+          target.lastCheckinDate === checkinSimulatedDate;
+        if (alreadyCheckedInThisDate && checkinConfig.oneCheckinPerDay) {
           return {
             ok: false,
-            error: 'You have already checked in today. Come back tomorrow!',
+            error: `Checked in Today (${checkinSimulatedDate}). One check-in per local calendar day (${checkinConfig.timezone}).`,
           };
         }
 
-        const nextStreak = target.consecutiveDays + 1;
-        const requiredDays = streakRule?.consecutiveDaysRequired ?? 7;
-        const streakBonus =
-          streakRule?.enabled && nextStreak % requiredDays === 0
-            ? streakRule.pointsAmount
-            : 0;
+        // Determine gap & cycle progression
+        const dayGap = target.lastCheckinDate
+          ? diffIsoDays(target.lastCheckinDate, checkinSimulatedDate)
+          : 1;
+        const missedDay = target.consecutiveDays > 0 && dayGap > 1;
+        const shouldResetMissed =
+          checkinConfig.streakEnabled && missedDay && checkinConfig.missedDayReset;
 
-        const basePoints = dailyRule.pointsAmount;
+        let nextCycleNumber = target.cycleNumber || 1;
+        let nextStreak = checkinConfig.streakEnabled ? target.consecutiveDays + 1 : 1;
+
+        if (!checkinConfig.streakEnabled) {
+          nextStreak = 1;
+        } else if (shouldResetMissed) {
+          nextStreak = 1;
+          nextCycleNumber += 1;
+        } else if (target.consecutiveDays >= 7) {
+          if (checkinConfig.repeatCycle) {
+            nextStreak = 1;
+            nextCycleNumber += 1;
+          } else {
+            return {
+              ok: false,
+              error:
+                'You have completed this 7-day check-in cycle. Repeat Cycle is currently turned off.',
+            };
+          }
+        }
+
+        const dayReward = Math.max(
+          0,
+          checkinConfig.streakEnabled
+            ? checkinConfig.dayRewards[nextStreak - 1] ?? 0
+            : checkinConfig.dayRewards[0] ?? 0
+        );
+
         const remainingDailyRoom = Math.max(
           0,
           pointsSettings.dailyEarningLimit - target.earnedToday
         );
-        const totalAttempt = basePoints + streakBonus;
-        if (remainingDailyRoom <= 0) {
+        if (dayReward > 0 && remainingDailyRoom <= 0) {
           return {
             ok: false,
             error: `Daily earning limit (${pointsSettings.dailyEarningLimit} pts) reached for today.`,
           };
         }
 
-        const grantedTotal = Math.min(
-          totalAttempt,
+        const grantedPoints = Math.min(
+          dayReward,
           remainingDailyRoom,
           Math.max(0, pointsSettings.maxPointsPerUser - target.availablePoints)
         );
-        const grantedBase = Math.min(basePoints, grantedTotal);
-        const grantedBonus = Math.max(0, grantedTotal - grantedBase);
-        const now = stampNow();
-        const todayIso = now.slice(0, 10);
+        const nowTime = new Date();
+        const hh = String(nowTime.getHours()).padStart(2, '0');
+        const mm = String(nowTime.getMinutes()).padStart(2, '0');
+        const stamp = `${checkinSimulatedDate} ${hh}:${mm}`;
 
-        const nextBalance = target.availablePoints + grantedTotal;
+        const nextBalance = target.availablePoints + grantedPoints;
+        const day7Completed = checkinConfig.streakEnabled && nextStreak === 7;
+
+        const newRecord: LoyaltyCheckinRecord = {
+          id: `ch_${Date.now()}_${nextStreak}`,
+          date: checkinSimulatedDate,
+          timestamp: stamp,
+          cycleNumber: nextCycleNumber,
+          cycleDay: nextStreak,
+          dailyPoints: grantedPoints,
+          totalPoints: grantedPoints,
+          balanceAfter: nextBalance,
+          status: day7Completed ? 'Day 7 Complete' : 'Completed',
+          note: shouldResetMissed
+            ? 'Previous day missed — streak reset to Day 1 (0 pts deducted)'
+            : !checkinConfig.streakEnabled
+            ? '7-day streak disabled — Day 1 reward applied'
+            : undefined,
+        };
 
         setLoyaltyUsers((prev) =>
           prev.map((u) => {
             if (u.userId !== target.userId) return u;
-            let markedToday = false;
-            const updatedWeek = u.weeklyCheckins.map((day) => {
-              if (day.isToday || (!markedToday && !day.completed)) {
-                markedToday = true;
-                return { ...day, completed: true };
-              }
-              return day;
+            const updatedWeek = Array.from({ length: 7 }, (_, idx) => {
+              const dayNum = idx + 1;
+              return {
+                dayLabel: `Day ${dayNum}`,
+                completed: dayNum <= nextStreak,
+                isToday: dayNum === nextStreak,
+              };
             });
+            const historyPrefix: LoyaltyCheckinRecord[] = shouldResetMissed
+              ? [
+                  newRecord,
+                  {
+                    id: `ch_reset_${Date.now()}`,
+                    date: shiftIsoDate(checkinSimulatedDate, -1),
+                    timestamp: `${shiftIsoDate(checkinSimulatedDate, -1)} 23:59`,
+                    cycleNumber: u.cycleNumber || 1,
+                    cycleDay: u.consecutiveDays,
+                    dailyPoints: 0,
+                    totalPoints: 0,
+                    balanceAfter: target.availablePoints,
+                    status: 'Streak Reset',
+                    note: 'Missed a day — streak counter reset only (no points deducted)',
+                  },
+                ]
+              : [newRecord];
             return {
               ...u,
               availablePoints: nextBalance,
-              totalEarned: u.totalEarned + grantedTotal,
-              earnedToday: u.earnedToday + grantedTotal,
+              totalEarned: u.totalEarned + grantedPoints,
+              earnedToday: u.earnedToday + grantedPoints,
               consecutiveDays: nextStreak,
+              cycleNumber: nextCycleNumber,
               checkedInToday: true,
-              lastCheckinDate: todayIso,
+              lastCheckinDate: checkinSimulatedDate,
               weeklyCheckins: updatedWeek,
-              lastTransaction:
-                grantedBonus > 0
-                  ? `+${grantedTotal} pts · Daily Check-in + ${requiredDays}-Day Bonus`
-                  : `+${grantedBase} pts · Daily Check-in (Day ${nextStreak})`,
-              lastTransactionDate: now,
+              checkinHistory: [...historyPrefix, ...u.checkinHistory],
+              lastTransaction: checkinConfig.streakEnabled
+                ? `+${grantedPoints} pts · Daily Check-in (Day ${nextStreak})`
+                : `+${grantedPoints} pts · Daily Check-in`,
+              lastTransactionDate: stamp,
             };
           })
         );
 
-        const newTxs: LoyaltyTransaction[] = [];
-        const afterBase = target.availablePoints + grantedBase;
-        newTxs.push({
-          id: `ltx_${Date.now()}_base`,
+        const newTx: LoyaltyTransaction = {
+          id: `ltx_${Date.now()}_checkin`,
           userId: target.userId,
           userName: target.name,
           type: 'Check-in',
           direction: 'Earned',
-          points: grantedBase,
-          balanceAfter: afterBase,
-          description: `Daily Check-in completed (Day ${nextStreak} streak)`,
-          date: now,
+          points: grantedPoints,
+          balanceAfter: nextBalance,
+          description: checkinConfig.streakEnabled
+            ? `Daily Check-in (Cycle ${nextCycleNumber} · Day ${nextStreak})`
+            : 'Daily Check-in reward',
+          date: stamp,
           actor: 'User App',
-        });
+        };
 
-        if (grantedBonus > 0) {
-          newTxs.unshift({
-            id: `ltx_${Date.now()}_bonus`,
-            userId: target.userId,
-            userName: target.name,
-            type: 'Consecutive Check-in',
-            direction: 'Earned',
-            points: grantedBonus,
-            balanceAfter: nextBalance,
-            description: `${requiredDays}-Day Consecutive Check-in Bonus`,
-            date: now,
-            actor: 'User App',
-          });
-        }
-
-        setTransactions((prev) => [...newTxs, ...prev]);
+        setTransactions((prev) => [newTx, ...prev]);
 
         setTrendSeries((prev) =>
           prev.map((pt, idx) =>
-            idx === prev.length - 1 ? { ...pt, earned: pt.earned + grantedTotal } : pt
+            idx === prev.length - 1 ? { ...pt, earned: pt.earned + grantedPoints } : pt
           )
         );
 
         showToast(
-          grantedBonus > 0
-            ? `Checked in! +${grantedBase} pts + ${grantedBonus} streak bonus!`
-            : `Checked in! +${grantedBase} ${pointsSettings.pointsName} earned.`
+          day7Completed
+            ? `Day 7 Complete! Earned +${grantedPoints} ${pointsSettings.pointsName}!`
+            : checkinConfig.streakEnabled
+            ? `Checked in (Day ${nextStreak})! +${grantedPoints} ${pointsSettings.pointsName} earned.`
+            : `Checked in! +${grantedPoints} ${pointsSettings.pointsName} earned.`
         );
         return {
           ok: true,
-          awardedPoints: grantedBase,
-          bonusAwarded: grantedBonus,
+          awardedPoints: grantedPoints,
+          bonusAwarded: 0,
           newStreak: nextStreak,
+          cycleNumber: nextCycleNumber,
+          day7Completed,
+          streakReset: shouldResetMissed,
         };
       },
-      [pointsSettings, earningMethods, loyaltyUsers, activeLoyaltyUser, showToast]
+      [
+        pointsSettings,
+        checkinConfig,
+        checkinSimulatedDate,
+        loyaltyUsers,
+        activeLoyaltyUser,
+        showToast,
+      ]
+    );
+
+  const advanceCheckinDay: LoyaltyPrototypeContextValue['advanceCheckinDay'] =
+    useCallback(
+      (userId, daysToSkip = 1) => {
+        const targetId = userId || activeLoyaltyUser.userId;
+        const safeSkip = Math.max(1, Math.floor(daysToSkip));
+        setCheckinDayOffset((prev) => prev + safeSkip);
+        setLoyaltyUsers((prev) =>
+          prev.map((u) => {
+            if (u.userId !== targetId) return u;
+            const willWrapCycle = u.consecutiveDays >= 7 && checkinConfig.repeatCycle;
+            const willResetMissed =
+              safeSkip > 1 && u.consecutiveDays > 0 && checkinConfig.missedDayReset;
+            const previewCompleted = willWrapCycle || willResetMissed ? 0 : u.consecutiveDays;
+            return {
+              ...u,
+              checkedInToday: false,
+              earnedToday: 0,
+              weeklyCheckins: buildInitialWeeklyCheckins(previewCompleted, false),
+            };
+          })
+        );
+        showToast(
+          safeSkip > 1
+            ? `Simulated missing ${safeSkip - 1} day${safeSkip - 1 > 1 ? 's' : ''} — ready for next check-in.`
+            : 'Advanced to next local calendar day — ready to check in.'
+        );
+      },
+      [activeLoyaltyUser.userId, checkinConfig.repeatCycle, checkinConfig.missedDayReset, showToast]
+    );
+
+  const resetCheckinDemoCycle: LoyaltyPrototypeContextValue['resetCheckinDemoCycle'] =
+    useCallback(
+      (userId, startPoints = 695) => {
+        const targetId = userId || activeLoyaltyUser.userId;
+        const baseDate = getLocalDateForTimezone(checkinConfig.timezone);
+        setCheckinDayOffset(0);
+        setLoyaltyUsers((prev) =>
+          prev.map((u) =>
+            u.userId === targetId
+              ? {
+                  ...u,
+                  availablePoints: startPoints,
+                  consecutiveDays: 0,
+                  cycleNumber: 1,
+                  checkedInToday: false,
+                  earnedToday: 0,
+                  lastCheckinDate: shiftIsoDate(baseDate, -1),
+                  weeklyCheckins: buildInitialWeeklyCheckins(0, false),
+                  checkinHistory: [],
+                }
+              : u
+          )
+        );
+        showToast(`Reset check-in demo to Day 0 (${startPoints} pts).`);
+      },
+      [activeLoyaltyUser.userId, checkinConfig.timezone, showToast]
     );
 
   const redeemUserReward: LoyaltyPrototypeContextValue['redeemUserReward'] =
@@ -1882,6 +2235,7 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
   const value = useMemo<LoyaltyPrototypeContextValue>(
     () => ({
       pointsSettings,
+      checkinConfig,
       earningMethods,
       membershipLevels,
       loyaltyUsers,
@@ -1891,8 +2245,10 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
       settlements,
       trendSeries,
       activeLoyaltyUser,
+      checkinSimulatedDate,
       getUserMembershipStatus,
       updatePointsSettings,
+      updateCheckinConfig,
       updateEarningMethod,
       adjustUserPoints,
       saveMembershipLevel,
@@ -1903,10 +2259,13 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
       verifyVoucherCode,
       confirmVoucherRedemption,
       performUserCheckin,
+      advanceCheckinDay,
+      resetCheckinDemoCycle,
       redeemUserReward,
     }),
     [
       pointsSettings,
+      checkinConfig,
       earningMethods,
       membershipLevels,
       loyaltyUsers,
@@ -1916,8 +2275,10 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
       settlements,
       trendSeries,
       activeLoyaltyUser,
+      checkinSimulatedDate,
       getUserMembershipStatus,
       updatePointsSettings,
+      updateCheckinConfig,
       updateEarningMethod,
       adjustUserPoints,
       saveMembershipLevel,
@@ -1928,6 +2289,8 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
       verifyVoucherCode,
       confirmVoucherRedemption,
       performUserCheckin,
+      advanceCheckinDay,
+      resetCheckinDemoCycle,
       redeemUserReward,
     ]
   );

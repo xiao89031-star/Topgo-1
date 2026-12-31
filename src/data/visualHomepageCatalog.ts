@@ -692,7 +692,7 @@ export const VISUAL_COMPONENT_CATALOG: ComponentCatalogItem[] = [
     category: 'loyalty',
     name: 'Membership Benefits',
     shortDescription: 'Tier perks & member privileges',
-    detailedSummary: 'Highlights TopGo Explorer, Gold, and Platinum membership tiers and exclusive benefits.',
+    detailedSummary: 'Highlights TopGo Bronze, Silver, and Gold membership tiers and exclusive benefits.',
     iconName: 'Crown',
     lastUpdated: '2026-12-06',
     defaultStylePreset: 'preset_a',
