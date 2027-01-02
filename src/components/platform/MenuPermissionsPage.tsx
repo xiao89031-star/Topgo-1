@@ -9,6 +9,7 @@ import {
   Lock,
   Plus,
   Search,
+  Store,
   Trash2,
   X,
 } from 'lucide-react';
@@ -20,6 +21,14 @@ import {
   getEffectiveVisibleMenus,
 } from '../../data/platformMenus';
 import {
+  ALL_MERCHANT_MENU_IDS,
+  MERCHANT_MENU_TREE,
+  MerchantRolePreset,
+  canMerchantRoleViewMenu,
+  loadSavedMerchantRoles,
+  persistMerchantRoles,
+} from '../../data/merchantMenus';
+import {
   buildMerchantShareUrl,
   buildRoleShareUrl,
   buildUserShareUrl,
@@ -30,7 +39,19 @@ interface MenuPermissionsPageProps {
   previewRoleId?: string | null;
 }
 
-const BUILT_IN_ROLE_IDS = new Set(['role_super', 'role_ops', 'role_finance', 'role_viewer']);
+const BUILT_IN_PLATFORM_ROLE_IDS = new Set([
+  'role_super',
+  'role_ops',
+  'role_finance',
+  'role_viewer',
+]);
+
+const BUILT_IN_MERCHANT_ROLE_IDS = new Set([
+  'mrole_owner',
+  'mrole_manager',
+  'mrole_cashier',
+  'mrole_marketing',
+]);
 
 function PillSwitch({
   checked,
@@ -68,7 +89,15 @@ function shortenRoleName(name: string): string {
   if (name === 'Operations & Content Moderator') return 'Operations';
   if (name === 'Finance Controller') return 'Finance';
   if (name === 'Read-Only Auditor') return 'Auditor';
+  if (name === 'Front Desk / Redemption') return 'Front Desk';
+  if (name === 'Marketing & Rewards') return 'Marketing';
   return name;
+}
+
+interface UnifiedMenuGroup {
+  id: string;
+  label: string;
+  children?: { id: string; label: string }[];
 }
 
 export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
@@ -83,14 +112,24 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
     showToast,
   } = useTopGo();
 
+  const [scope, setScope] = useState<'platform' | 'merchant'>('platform');
+  const [merchantRoles, setMerchantRoles] = useState<MerchantRolePreset[]>(() =>
+    loadSavedMerchantRoles()
+  );
   const [viewMode, setViewMode] = useState<'by_menu' | 'by_role'>('by_menu');
-  const [selectedRoleId, setSelectedRoleId] = useState<string>(
+  const [selectedPlatformRoleId, setSelectedPlatformRoleId] = useState<string>(
     state.roles[1]?.id ?? state.roles[0]?.id ?? 'role_super'
+  );
+  const [selectedMerchantRoleId, setSelectedMerchantRoleId] = useState<string>(
+    () => loadSavedMerchantRoles()[1]?.id ?? 'mrole_manager'
   );
   const [search, setSearch] = useState('');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
     PLATFORM_MENU_TREE.forEach((g) => {
+      if (g.children) initial[g.id] = true;
+    });
+    MERCHANT_MENU_TREE.forEach((g) => {
       if (g.children) initial[g.id] = true;
     });
     return initial;
@@ -106,8 +145,55 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
   );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const isMerchant = scope === 'merchant';
+  const lockedSuperId = isMerchant ? 'mrole_owner' : 'role_super';
+  const activeMenuTree: UnifiedMenuGroup[] = isMerchant
+    ? MERCHANT_MENU_TREE
+    : PLATFORM_MENU_TREE;
+  const activeAllMenuIds = isMerchant ? ALL_MERCHANT_MENU_IDS : ALL_PLATFORM_MENU_IDS;
+  const builtInIds = isMerchant ? BUILT_IN_MERCHANT_ROLE_IDS : BUILT_IN_PLATFORM_ROLE_IDS;
+
+  const activeRoles = isMerchant ? merchantRoles : state.roles;
+  const selectedRoleId = isMerchant ? selectedMerchantRoleId : selectedPlatformRoleId;
   const selectedRole =
-    state.roles.find((r) => r.id === selectedRoleId) ?? state.roles[0];
+    activeRoles.find((r) => r.id === selectedRoleId) ?? activeRoles[0];
+
+  const updateMerchantRoles = (updater: (prev: MerchantRolePreset[]) => MerchantRolePreset[]) => {
+    setMerchantRoles((prev) => {
+      const next = updater(prev);
+      persistMerchantRoles(next);
+      return next;
+    });
+  };
+
+  const canActiveRoleView = (
+    role: { id: string; visibleMenus?: string[] },
+    menuId: string
+  ) =>
+    isMerchant
+      ? canMerchantRoleViewMenu(
+          { id: role.id, visibleMenus: role.visibleMenus ?? [] },
+          menuId
+        )
+      : canRoleViewMenu(
+          role as (typeof state.roles)[number],
+          menuId
+        );
+
+  const getRoleShareUrl = (role: {
+    id: string;
+    name: string;
+    description: string;
+    visibleMenus?: string[];
+  }) => {
+    if (isMerchant) {
+      return buildMerchantShareUrl(shareMerchantId, {
+        ...role,
+        visibleMenus: role.visibleMenus ?? [],
+      });
+    }
+    return buildRoleShareUrl(role as (typeof state.roles)[number]);
+  };
 
   const copyShareUrl = async (url: string, key: string, label: string) => {
     try {
@@ -137,58 +223,72 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
 
   const filteredTree = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return PLATFORM_MENU_TREE;
-    return PLATFORM_MENU_TREE.map((group) => {
-      const groupMatch = group.label.toLowerCase().includes(q);
-      if (!group.children) return groupMatch ? group : null;
-      if (groupMatch) return group;
-      const matchedChildren = group.children.filter((c) =>
-        c.label.toLowerCase().includes(q)
+    if (!q) return activeMenuTree;
+    return activeMenuTree
+      .map((group) => {
+        const groupMatch = group.label.toLowerCase().includes(q);
+        if (!group.children) return groupMatch ? group : null;
+        if (groupMatch) return group;
+        const matchedChildren = group.children.filter((c) =>
+          c.label.toLowerCase().includes(q)
+        );
+        if (matchedChildren.length === 0) return null;
+        return { ...group, children: matchedChildren };
+      })
+      .filter(Boolean) as UnifiedMenuGroup[];
+  }, [activeMenuTree, search]);
+
+  const setMenusForRole = (roleId: string, menus: string[]) => {
+    if (roleId === lockedSuperId) return;
+    if (isMerchant) {
+      updateMerchantRoles((prev) =>
+        prev.map((r) => (r.id === roleId ? { ...r, visibleMenus: menus } : r))
       );
-      if (matchedChildren.length === 0) return null;
-      return { ...group, children: matchedChildren };
-    }).filter(Boolean) as typeof PLATFORM_MENU_TREE;
-  }, [search]);
+    } else {
+      updateRoleVisibleMenus(roleId, menus);
+    }
+  };
+
+  const getCurrentMenus = (roleId: string): string[] => {
+    if (isMerchant) {
+      const role = merchantRoles.find((r) => r.id === roleId);
+      if (!role) return [];
+      return role.visibleMenus.includes('*')
+        ? [...ALL_MERCHANT_MENU_IDS]
+        : [...role.visibleMenus];
+    }
+    const role = state.roles.find((r) => r.id === roleId);
+    if (!role) return [];
+    const eff = getEffectiveVisibleMenus(role);
+    return eff.includes('*') ? [...ALL_PLATFORM_MENU_IDS] : [...eff];
+  };
 
   const toggleMenuForRole = (roleId: string, menuId: string) => {
-    if (roleId === 'role_super') return;
-    const role = state.roles.find((r) => r.id === roleId);
-    if (!role) return;
-    const current = new Set(
-      getEffectiveVisibleMenus(role).includes('*')
-        ? ALL_PLATFORM_MENU_IDS
-        : getEffectiveVisibleMenus(role)
-    );
+    if (roleId === lockedSuperId) return;
+    const current = new Set(getCurrentMenus(roleId));
     if (current.has(menuId)) {
       current.delete(menuId);
     } else {
       current.add(menuId);
     }
-    updateRoleVisibleMenus(roleId, Array.from(current));
+    setMenusForRole(roleId, Array.from(current));
   };
 
-  const toggleGroupForRole = (roleId: string, groupId: string, childIds: string[]) => {
-    if (roleId === 'role_super') return;
-    const role = state.roles.find((r) => r.id === roleId);
-    if (!role) return;
-    const current = new Set(
-      getEffectiveVisibleMenus(role).includes('*')
-        ? ALL_PLATFORM_MENU_IDS
-        : getEffectiveVisibleMenus(role)
-    );
+  const toggleGroupForRole = (roleId: string, childIds: string[]) => {
+    if (roleId === lockedSuperId) return;
+    const current = new Set(getCurrentMenus(roleId));
     const allChecked = childIds.every((id) => current.has(id));
     if (allChecked) {
       childIds.forEach((id) => current.delete(id));
     } else {
       childIds.forEach((id) => current.add(id));
     }
-    updateRoleVisibleMenus(roleId, Array.from(current));
-    void groupId;
+    setMenusForRole(roleId, Array.from(current));
   };
 
   const setAllForRole = (roleId: string, visible: boolean) => {
-    if (roleId === 'role_super') return;
-    updateRoleVisibleMenus(roleId, visible ? [...ALL_PLATFORM_MENU_IDS] : []);
+    if (roleId === lockedSuperId) return;
+    setMenusForRole(roleId, visible ? [...activeAllMenuIds] : []);
     showToast(visible ? 'All menus enabled for role.' : 'All menus hidden for role.');
   };
 
@@ -197,44 +297,69 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
     if (!newRoleName.trim()) return;
     let initialMenus: string[] = ['overview'];
     if (copyFromRoleId !== 'empty') {
-      const src = state.roles.find((r) => r.id === copyFromRoleId);
-      if (src) {
-        const srcMenus = getEffectiveVisibleMenus(src);
-        initialMenus = srcMenus.includes('*') ? [...ALL_PLATFORM_MENU_IDS] : [...srcMenus];
-      }
+      const srcMenus = getCurrentMenus(copyFromRoleId);
+      if (srcMenus.length > 0) initialMenus = srcMenus;
     }
-    const id = addRole({
-      name: newRoleName.trim(),
-      description: newRoleDesc.trim(),
-      visibleMenus: initialMenus,
-    });
-    setSelectedRoleId(id);
+
+    if (isMerchant) {
+      const id = `mrole_${Date.now()}`;
+      const newRole: MerchantRolePreset = {
+        id,
+        name: newRoleName.trim(),
+        description:
+          newRoleDesc.trim() || 'Custom Merchant CMS role permission preset.',
+        visibleMenus: initialMenus,
+      };
+      updateMerchantRoles((prev) => [...prev, newRole]);
+      setSelectedMerchantRoleId(id);
+    } else {
+      const id = addRole({
+        name: newRoleName.trim(),
+        description: newRoleDesc.trim(),
+        visibleMenus: initialMenus,
+      });
+      setSelectedPlatformRoleId(id);
+    }
+
     setNewRoleName('');
     setNewRoleDesc('');
     setCopyFromRoleId('empty');
     setCreateOpen(false);
-    showToast(`Role "${newRoleName.trim()}" created.`);
+    showToast(`${isMerchant ? 'Merchant' : 'Platform'} role "${newRoleName.trim()}" created.`);
   };
 
   const handleDeleteRole = (roleId: string, roleName: string) => {
-    if (BUILT_IN_ROLE_IDS.has(roleId)) return;
-    deleteRole(roleId);
-    if (previewRoleId === roleId) onPreviewRole?.(null);
-    setSelectedRoleId('role_ops');
+    if (builtInIds.has(roleId)) return;
+    if (isMerchant) {
+      updateMerchantRoles((prev) => prev.filter((r) => r.id !== roleId));
+      setSelectedMerchantRoleId('mrole_manager');
+    } else {
+      deleteRole(roleId);
+      if (previewRoleId === roleId) onPreviewRole?.(null);
+      setSelectedPlatformRoleId('role_ops');
+    }
     showToast(`Role "${roleName}" deleted.`);
   };
 
-  const getVisibleCount = (roleId: string) => {
-    const role = state.roles.find((r) => r.id === roleId);
-    if (!role) return 0;
-    if (role.id === 'role_super') return ALL_PLATFORM_MENU_IDS.length;
-    const menus = getEffectiveVisibleMenus(role);
-    if (menus.includes('*')) return ALL_PLATFORM_MENU_IDS.length;
-    return ALL_PLATFORM_MENU_IDS.filter((id) => menus.includes(id)).length;
+  const getVisibleCount = (
+    role: { id: string; visibleMenus?: string[] },
+    merchantMode = isMerchant
+  ) => {
+    const allIds = merchantMode ? ALL_MERCHANT_MENU_IDS : ALL_PLATFORM_MENU_IDS;
+    const superId = merchantMode ? 'mrole_owner' : 'role_super';
+    if (role.id === superId) return allIds.length;
+    const menus = merchantMode
+      ? role.visibleMenus ?? []
+      : getEffectiveVisibleMenus(role as (typeof state.roles)[number]);
+    if (menus.includes('*')) return allIds.length;
+    return allIds.filter((id) => menus.includes(id)).length;
   };
 
   const adminsForRole = (roleId: string) =>
     state.adminAccounts.filter((a) => a.roleId === roleId);
+
+  const selectedMerchantName =
+    state.merchants.find((m) => m.id === shareMerchantId)?.name ?? 'Merchant Store';
 
   return (
     <div className="space-y-6">
@@ -245,11 +370,13 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
             Menu Permissions
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Choose which roles can see or hide each Platform CMS menu. Changes apply immediately.
+            {isMerchant
+              ? 'Assign which menus store staff can access in Merchant CMS, then copy no-login share links.'
+              : 'Choose which roles can see or hide each Platform CMS menu. Changes apply immediately.'}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {previewRoleId && onPreviewRole && (
+          {!isMerchant && previewRoleId && onPreviewRole && (
             <button
               type="button"
               onClick={() => onPreviewRole(null)}
@@ -268,27 +395,89 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setCreateOpen(true)}
+            onClick={() => {
+              setCopyFromRoleId('empty');
+              setCreateOpen(true);
+            }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
-            New Role
+            {isMerchant ? 'New Merchant Role' : 'New Role'}
           </button>
         </div>
       </div>
 
+      {/* Scope Switcher + Merchant Store Picker */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="inline-flex items-center rounded-xl bg-white border border-slate-200 p-1 self-start">
+          <button
+            type="button"
+            onClick={() => {
+              setScope('platform');
+              setSearch('');
+            }}
+            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              scope === 'platform'
+                ? 'bg-orange-500 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Platform CMS
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setScope('merchant');
+              setSearch('');
+            }}
+            className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              scope === 'merchant'
+                ? 'bg-orange-500 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Store className="w-3.5 h-3.5" />
+            Merchant CMS
+          </button>
+        </div>
+
+        {isMerchant && (
+          <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-1.5">
+            <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
+              Share Link Store:
+            </span>
+            <select
+              aria-label="Target merchant store for share links"
+              value={shareMerchantId}
+              onChange={(e) => setShareMerchantId(e.target.value)}
+              className="text-xs font-semibold text-slate-900 bg-transparent focus:outline-none cursor-pointer max-w-[200px]"
+            >
+              {state.merchants.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+
       {/* Role Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {state.roles.map((r) => {
-          const members = adminsForRole(r.id);
-          const count = getVisibleCount(r.id);
-          const isPreviewing = previewRoleId === r.id;
+        {activeRoles.map((r) => {
+          const members = isMerchant ? [] : adminsForRole(r.id);
+          const count = getVisibleCount(r);
+          const isPreviewing = !isMerchant && previewRoleId === r.id;
           const isSelected = viewMode === 'by_role' && selectedRole?.id === r.id;
           return (
             <div
               key={r.id}
               onClick={() => {
-                setSelectedRoleId(r.id);
+                if (isMerchant) {
+                  setSelectedMerchantRoleId(r.id);
+                } else {
+                  setSelectedPlatformRoleId(r.id);
+                }
                 setViewMode('by_role');
               }}
               className={`bg-white rounded-xl border p-4 cursor-pointer transition-colors ${
@@ -303,10 +492,14 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                     {shortenRoleName(r.name)}
                   </p>
                   <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                    {members.length} {members.length === 1 ? 'admin' : 'admins'} ·{' '}
-                    {r.id === 'role_super'
+                    {!isMerchant && (
+                      <>
+                        {members.length} {members.length === 1 ? 'admin' : 'admins'} ·{' '}
+                      </>
+                    )}
+                    {r.id === lockedSuperId
                       ? 'All menus'
-                      : `${count} / ${ALL_PLATFORM_MENU_IDS.length} menus`}
+                      : `${count} / ${activeAllMenuIds.length} menus`}
                   </p>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -314,9 +507,16 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      void copyShareUrl(buildRoleShareUrl(r), `card_${r.id}`, r.name);
+                      const label = isMerchant
+                        ? `${selectedMerchantName} (${r.name})`
+                        : r.name;
+                      void copyShareUrl(getRoleShareUrl(r), `card_${r.id}`, label);
                     }}
-                    title="Copy no-login share link for this role"
+                    title={
+                      isMerchant
+                        ? `Copy no-login Merchant CMS link for ${selectedMerchantName}`
+                        : 'Copy no-login share link for this role'
+                    }
                     className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                       copiedKey === `card_${r.id}`
                         ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
@@ -329,7 +529,7 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                       <Link2 className="w-3.5 h-3.5" />
                     )}
                   </button>
-                  {onPreviewRole && (
+                  {!isMerchant && onPreviewRole && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -348,10 +548,16 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                   )}
                 </div>
               </div>
-              {members.length > 0 && (
+              {isMerchant ? (
                 <p className="text-[11px] text-slate-400 mt-2 truncate">
-                  {members.map((m) => m.name).join(', ')}
+                  {r.description}
                 </p>
+              ) : (
+                members.length > 0 && (
+                  <p className="text-[11px] text-slate-400 mt-2 truncate">
+                    {members.map((m) => m.name).join(', ')}
+                  </p>
+                )
               )}
             </div>
           );
@@ -394,7 +600,7 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search menu..."
+                placeholder={isMerchant ? 'Search merchant menu...' : 'Search menu...'}
                 className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-orange-400"
               />
             </div>
@@ -402,13 +608,16 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
             {viewMode === 'by_role' && selectedRole && (
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  const label = isMerchant
+                    ? `${selectedMerchantName} (${selectedRole.name})`
+                    : selectedRole.name;
                   void copyShareUrl(
-                    buildRoleShareUrl(selectedRole),
+                    getRoleShareUrl(selectedRole),
                     `toolbar_${selectedRole.id}`,
-                    selectedRole.name
-                  )
-                }
+                    label
+                  );
+                }}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-orange-200 bg-orange-50 text-xs font-semibold text-orange-700 hover:bg-orange-100 cursor-pointer whitespace-nowrap"
               >
                 {copiedKey === `toolbar_${selectedRole.id}` ? (
@@ -420,34 +629,38 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
               </button>
             )}
 
-            {viewMode === 'by_role' && selectedRole && selectedRole.id !== 'role_super' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setAllForRole(selectedRole.id, true)}
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  Show All
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAllForRole(selectedRole.id, false)}
-                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  Hide All
-                </button>
-                {!BUILT_IN_ROLE_IDS.has(selectedRole.id) && (
+            {viewMode === 'by_role' &&
+              selectedRole &&
+              selectedRole.id !== lockedSuperId && (
+                <>
                   <button
                     type="button"
-                    onClick={() => handleDeleteRole(selectedRole.id, selectedRole.name)}
-                    className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                    title="Delete custom role"
+                    onClick={() => setAllForRole(selectedRole.id, true)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    Show All
                   </button>
-                )}
-              </>
-            )}
+                  <button
+                    type="button"
+                    onClick={() => setAllForRole(selectedRole.id, false)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Hide All
+                  </button>
+                  {!builtInIds.has(selectedRole.id) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleDeleteRole(selectedRole.id, selectedRole.name)
+                      }
+                      className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      title="Delete custom role"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </>
+              )}
           </div>
         </div>
 
@@ -457,15 +670,17 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
                 <tr>
-                  <th className="px-5 py-3 font-semibold min-w-[260px]">Menu</th>
-                  {state.roles.map((role) => (
+                  <th className="px-5 py-3 font-semibold min-w-[260px]">
+                    {isMerchant ? 'Merchant CMS Menu' : 'Menu'}
+                  </th>
+                  {activeRoles.map((role) => (
                     <th
                       key={role.id}
                       className="px-4 py-3 font-semibold text-center whitespace-nowrap min-w-[110px]"
                     >
                       <div className="inline-flex items-center gap-1">
                         <span>{shortenRoleName(role.name)}</span>
-                        {role.id === 'role_super' && (
+                        {role.id === lockedSuperId && (
                           <Lock className="w-3 h-3 text-slate-400" />
                         )}
                       </div>
@@ -477,7 +692,7 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                 {filteredTree.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={state.roles.length + 1}
+                      colSpan={activeRoles.length + 1}
                       className="px-5 py-10 text-center text-slate-400"
                     >
                       No menus match "{search}".
@@ -491,9 +706,9 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                           <td className="px-5 py-3 font-semibold text-slate-900">
                             {group.label}
                           </td>
-                          {state.roles.map((role) => {
-                            const visible = canRoleViewMenu(role, group.id);
-                            const locked = role.id === 'role_super';
+                          {activeRoles.map((role) => {
+                            const visible = canActiveRoleView(role, group.id);
+                            const locked = role.id === lockedSuperId;
                             return (
                               <td key={role.id} className="px-4 py-3 text-center">
                                 <button
@@ -520,7 +735,8 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                       );
                     }
 
-                    const isExpanded = Boolean(search.trim()) || Boolean(expandedGroups[group.id]);
+                    const isExpanded =
+                      Boolean(search.trim()) || Boolean(expandedGroups[group.id]);
                     const childIds = group.children.map((c) => c.id);
 
                     return (
@@ -548,10 +764,10 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                               </span>
                             </button>
                           </td>
-                          {state.roles.map((role) => {
-                            const locked = role.id === 'role_super';
+                          {activeRoles.map((role) => {
+                            const locked = role.id === lockedSuperId;
                             const visibleChildrenCount = childIds.filter((id) =>
-                              canRoleViewMenu(role, id)
+                              canActiveRoleView(role, id)
                             ).length;
                             const allOn = visibleChildrenCount === childIds.length;
                             const someOn = visibleChildrenCount > 0 && !allOn;
@@ -560,12 +776,10 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                                 <button
                                   type="button"
                                   disabled={locked}
-                                  onClick={() =>
-                                    toggleGroupForRole(role.id, group.id, childIds)
-                                  }
+                                  onClick={() => toggleGroupForRole(role.id, childIds)}
                                   title={
                                     locked
-                                      ? 'Super Admin always has full access'
+                                      ? 'Full access role is locked'
                                       : `Toggle all ${group.label} menus`
                                   }
                                   className={`px-2 py-0.5 rounded text-[11px] font-semibold tabular-nums transition-colors ${
@@ -593,15 +807,17 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                               <td className="pl-11 pr-5 py-2.5 text-slate-700">
                                 {child.label}
                               </td>
-                              {state.roles.map((role) => {
-                                const visible = canRoleViewMenu(role, child.id);
-                                const locked = role.id === 'role_super';
+                              {activeRoles.map((role) => {
+                                const visible = canActiveRoleView(role, child.id);
+                                const locked = role.id === lockedSuperId;
                                 return (
                                   <td key={role.id} className="px-4 py-2.5 text-center">
                                     <button
                                       type="button"
                                       disabled={locked}
-                                      onClick={() => toggleMenuForRole(role.id, child.id)}
+                                      onClick={() =>
+                                        toggleMenuForRole(role.id, child.id)
+                                      }
                                       aria-label={`${child.label} for ${role.name}`}
                                       className={`w-5 h-5 rounded inline-flex items-center justify-center transition-colors ${
                                         locked ? 'cursor-not-allowed' : 'cursor-pointer'
@@ -613,7 +829,9 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                                           : 'border border-slate-300 bg-white hover:border-orange-400'
                                       }`}
                                     >
-                                      {visible && <Check className="w-3 h-3 stroke-[3]" />}
+                                      {visible && (
+                                        <Check className="w-3 h-3 stroke-[3]" />
+                                      )}
                                     </button>
                                   </td>
                                 );
@@ -635,7 +853,7 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                 <div>
                   <p className="font-semibold text-slate-900 text-sm flex items-center gap-2">
                     <span>{selectedRole.name}</span>
-                    {selectedRole.id === 'role_super' && (
+                    {selectedRole.id === lockedSuperId && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-200 text-slate-600 text-[11px] font-semibold">
                         <Lock className="w-3 h-3" />
                         Full Access Locked
@@ -646,7 +864,7 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                     {selectedRole.description}
                   </p>
                 </div>
-                {onPreviewRole && (
+                {!isMerchant && onPreviewRole && (
                   <button
                     type="button"
                     onClick={() =>
@@ -665,9 +883,9 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
               </div>
 
               {filteredTree.map((group) => {
-                const locked = selectedRole.id === 'role_super';
+                const locked = selectedRole.id === lockedSuperId;
                 if (!group.children) {
-                  const visible = canRoleViewMenu(selectedRole, group.id);
+                  const visible = canActiveRoleView(selectedRole, group.id);
                   return (
                     <div
                       key={group.id}
@@ -697,10 +915,11 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
 
                 const childIds = group.children.map((c) => c.id);
                 const visibleCount = childIds.filter((id) =>
-                  canRoleViewMenu(selectedRole, id)
+                  canActiveRoleView(selectedRole, id)
                 ).length;
                 const allOn = visibleCount === childIds.length;
-                const isExpanded = Boolean(search.trim()) || Boolean(expandedGroups[group.id]);
+                const isExpanded =
+                  Boolean(search.trim()) || Boolean(expandedGroups[group.id]);
 
                 return (
                   <div key={group.id}>
@@ -729,21 +948,21 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                         checked={allOn}
                         disabled={locked}
                         label={`Toggle all ${group.label}`}
-                        onChange={() =>
-                          toggleGroupForRole(selectedRole.id, group.id, childIds)
-                        }
+                        onChange={() => toggleGroupForRole(selectedRole.id, childIds)}
                       />
                     </div>
                     {isExpanded && (
                       <div className="divide-y divide-slate-100 border-t border-slate-100">
                         {group.children.map((child) => {
-                          const visible = canRoleViewMenu(selectedRole, child.id);
+                          const visible = canActiveRoleView(selectedRole, child.id);
                           return (
                             <div
                               key={child.id}
                               className="pl-11 pr-5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/60"
                             >
-                              <span className="text-xs text-slate-700">{child.label}</span>
+                              <span className="text-xs text-slate-700">
+                                {child.label}
+                              </span>
                               <div className="flex items-center gap-3">
                                 <span
                                   className={`text-[11px] font-medium ${
@@ -787,7 +1006,7 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
           >
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <h2 className="font-display font-bold text-slate-900 text-base">
-                New Role
+                {isMerchant ? 'New Merchant Role' : 'New Platform Role'}
               </h2>
               <button
                 type="button"
@@ -805,7 +1024,11 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                   required
                   value={newRoleName}
                   onChange={(e) => setNewRoleName(e.target.value)}
-                  placeholder="e.g. Loyalty Operator"
+                  placeholder={
+                    isMerchant
+                      ? 'e.g. Shift Supervisor'
+                      : 'e.g. Loyalty Operator'
+                  }
                   className="mt-1.5 w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-orange-400"
                 />
               </label>
@@ -820,14 +1043,16 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                 />
               </label>
               <label className="block">
-                <span className="font-semibold text-slate-700">Start With Menus From</span>
+                <span className="font-semibold text-slate-700">
+                  Start With Menus From
+                </span>
                 <select
                   value={copyFromRoleId}
                   onChange={(e) => setCopyFromRoleId(e.target.value)}
                   className="mt-1.5 w-full px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-orange-400"
                 >
                   <option value="empty">Dashboard only</option>
-                  {state.roles.map((r) => (
+                  {activeRoles.map((r) => (
                     <option key={r.id} value={r.id}>
                       Copy from {r.name}
                     </option>
@@ -854,6 +1079,7 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
         </div>
       )}
 
+      {/* Share Access Links Modal */}
       {shareModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
@@ -895,7 +1121,7 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                   {state.roles.map((r) => {
                     const url = buildRoleShareUrl(r);
                     const isCopied = copiedKey === `modal_${r.id}`;
-                    const menuCount = getVisibleCount(r.id);
+                    const menuCount = getVisibleCount(r, false);
                     return (
                       <div key={r.id} className="p-3.5 bg-white space-y-2">
                         <div className="flex items-center justify-between gap-2">
@@ -916,7 +1142,9 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                           </div>
                           <button
                             type="button"
-                            onClick={() => void copyShareUrl(url, `modal_${r.id}`, r.name)}
+                            onClick={() =>
+                              void copyShareUrl(url, `modal_${r.id}`, r.name)
+                            }
                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                               isCopied
                                 ? 'bg-emerald-600 text-white'
@@ -944,12 +1172,91 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                 </div>
               </div>
 
-              {/* User Side & Merchant CMS Links */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl border border-slate-200 space-y-2.5">
+              {/* Merchant CMS Role Links */}
+              <div className="space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <p className="font-semibold text-slate-900">
+                    Merchant CMS Links (by Store &amp; Role)
+                  </p>
+                  <select
+                    aria-label="Select store for merchant role links"
+                    value={shareMerchantId}
+                    onChange={(e) => setShareMerchantId(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                  >
+                    {state.merchants.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                  {merchantRoles.map((mr) => {
+                    const url = buildMerchantShareUrl(shareMerchantId, mr);
+                    const isCopied = copiedKey === `modal_m_${mr.id}`;
+                    const menuCount = getVisibleCount(mr, true);
+                    return (
+                      <div key={mr.id} className="p-3.5 bg-white space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 truncate">
+                              {mr.name}
+                              {mr.id === 'mrole_owner' && (
+                                <span className="ml-2 text-[11px] font-normal text-amber-700">
+                                  Full store access — keep private
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-[11px] text-slate-500 tabular-nums">
+                              {selectedMerchantName} ·{' '}
+                              {mr.id === 'mrole_owner'
+                                ? 'All Merchant CMS menus'
+                                : `${menuCount} / ${ALL_MERCHANT_MENU_IDS.length} assigned menus`}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyShareUrl(
+                                url,
+                                `modal_m_${mr.id}`,
+                                `${selectedMerchantName} (${mr.name})`
+                              )
+                            }
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                              isCopied
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-orange-500 hover:bg-orange-600 text-white'
+                            }`}
+                          >
+                            {isCopied ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            <span>{isCopied ? 'Copied' : 'Copy Link'}</span>
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          readOnly
+                          value={url}
+                          onFocus={(e) => e.currentTarget.select()}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-600"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* User Side Link */}
+              <div className="p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div>
                     <p className="font-semibold text-slate-900">User App Only</p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
+                    <p className="text-[11px] text-slate-500">
                       Locks visitor to the consumer User Side view.
                     </p>
                   </div>
@@ -960,69 +1267,25 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                     onFocus={(e) => e.currentTarget.select()}
                     className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-600"
                   />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void copyShareUrl(buildUserShareUrl(), 'modal_user', 'User App')
-                    }
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold cursor-pointer"
-                  >
-                    {copiedKey === 'modal_user' ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedKey === 'modal_user' ? 'Copied' : 'Copy User Link'}</span>
-                  </button>
                 </div>
-
-                <div className="p-4 rounded-xl border border-slate-200 space-y-2.5">
-                  <div>
-                    <p className="font-semibold text-slate-900">Merchant CMS Store</p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Locks visitor to one specific store dashboard.
-                    </p>
-                  </div>
-                  <select
-                    aria-label="Select store for share link"
-                    value={shareMerchantId}
-                    onChange={(e) => setShareMerchantId(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
-                  >
-                    {state.merchants.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const storeName =
-                        state.merchants.find((m) => m.id === shareMerchantId)?.name ||
-                        'Merchant Store';
-                      void copyShareUrl(
-                        buildMerchantShareUrl(shareMerchantId),
-                        'modal_merchant',
-                        storeName
-                      );
-                    }}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold cursor-pointer"
-                  >
-                    {copiedKey === 'modal_merchant' ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>
-                      {copiedKey === 'modal_merchant' ? 'Copied' : 'Copy Merchant Link'}
-                    </span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void copyShareUrl(buildUserShareUrl(), 'modal_user', 'User App')
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold cursor-pointer shrink-0 self-start sm:self-end"
+                >
+                  {copiedKey === 'modal_user' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedKey === 'modal_user' ? 'Copied' : 'Copy User Link'}</span>
+                </button>
               </div>
 
               <p className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
-                Tip: Custom role menu assignments are encoded right inside the link URL, so links work on GitHub Pages across different devices without a backend database. Changing a role’s menus later requires copying and sending the updated link.
+                Tip: Custom role menu assignments are encoded right inside the link URL, so both Platform CMS and Merchant CMS links work on GitHub Pages across different devices without a backend database. Changing a role’s menus later requires copying and sending the updated link.
               </p>
             </div>
 

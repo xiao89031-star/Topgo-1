@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   BarChart3,
@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Inbox,
   LayoutDashboard,
+  Lock,
   Menu,
   MessageSquareText,
   QrCode,
@@ -38,6 +39,11 @@ import { MerchantOperations } from './MerchantOperations';
 import { MerchantOverview } from './MerchantOverview';
 import { MerchantPhase5Pages, MerchantPhase5Section } from './MerchantPhase5Pages';
 import { MerchantProfile } from './MerchantProfile';
+import {
+  canMerchantRoleViewMenu,
+  loadSavedMerchantRoles,
+} from '../../data/merchantMenus';
+import { getShareAccessFromUrl } from '../../utils/shareAccess';
 
 type MerchantTab =
   | 'overview'
@@ -107,6 +113,65 @@ export const MerchantShell: React.FC = () => {
   const merchant =
     state.merchants.find((m) => m.id === activeMerchantId) || state.merchants[0];
 
+  const shareAccess = useMemo(() => getShareAccessFromUrl(), []);
+  const isMerchantRoleLocked =
+    shareAccess.locked &&
+    shareAccess.system === 'merchant' &&
+    Boolean(shareAccess.roleId || shareAccess.assignedMerchantMenus !== undefined);
+
+  const effectiveMerchantRole = useMemo(() => {
+    if (!isMerchantRoleLocked) return undefined;
+    const saved = loadSavedMerchantRoles();
+    if (shareAccess.assignedMerchantMenus !== undefined) {
+      return {
+        id: shareAccess.roleId || 'mrole_shared',
+        name:
+          shareAccess.roleName ||
+          saved.find((r) => r.id === shareAccess.roleId)?.name ||
+          'Assigned Access',
+        visibleMenus: shareAccess.assignedMerchantMenus,
+      };
+    }
+    if (shareAccess.roleId) {
+      const matched = saved.find((r) => r.id === shareAccess.roleId);
+      if (matched) return matched;
+      return {
+        id: shareAccess.roleId,
+        name: shareAccess.roleName || 'Assigned Access',
+        visibleMenus: ['overview'],
+      };
+    }
+    return undefined;
+  }, [isMerchantRoleLocked, shareAccess]);
+
+  const canView = (menuId: string) => canMerchantRoleViewMenu(effectiveMerchantRole, menuId);
+
+  const allowedTopNav = MERCHANT_NAV_ITEMS.slice(0, 4).filter((i) => canView(i.id));
+  const allowedLoyaltySubitems = MERCHANT_LOYALTY_SUBITEMS.filter((s) => canView(s.id));
+  const allowedCampaignSubitems = MERCHANT_CAMPAIGN_SUBITEMS.filter((s) => canView(s.id));
+  const allowedBottomNav = MERCHANT_NAV_ITEMS.slice(4).filter((i) => canView(i.id));
+
+  const firstAllowedTab: MerchantTab =
+    allowedTopNav[0]?.id ??
+    allowedLoyaltySubitems[0]?.id ??
+    allowedCampaignSubitems[0]?.id ??
+    allowedBottomNav[0]?.id ??
+    'overview';
+
+  const hasAnyAllowedMenu =
+    allowedTopNav.length > 0 ||
+    allowedLoyaltySubitems.length > 0 ||
+    allowedCampaignSubitems.length > 0 ||
+    allowedBottomNav.length > 0;
+
+  const isActiveTabAllowed = canView(activeTab);
+
+  useEffect(() => {
+    if (!isActiveTabAllowed && hasAnyAllowedMenu) {
+      setActiveTab(firstAllowedTab);
+    }
+  }, [isActiveTabAllowed, hasAnyAllowedMenu, firstAllowedTab]);
+
   if (!merchant) {
     return (
       <div className="min-h-[calc(100vh-44px)] bg-slate-100 flex items-center justify-center p-6">
@@ -138,7 +203,7 @@ export const MerchantShell: React.FC = () => {
     const validMain = MERCHANT_NAV_ITEMS.some((item) => item.id === tab);
     const validLoyalty = MERCHANT_LOYALTY_SUBITEMS.some((item) => item.id === tab);
     const validCampaign = MERCHANT_CAMPAIGN_SUBITEMS.some((item) => item.id === tab);
-    if (validMain || validLoyalty || validCampaign) {
+    if ((validMain || validLoyalty || validCampaign) && canView(tab)) {
       setActiveTab(tab as MerchantTab);
       if (validLoyalty) setLoyaltyExpanded(true);
       if (validCampaign) setCampaignExpanded(true);
@@ -176,7 +241,7 @@ export const MerchantShell: React.FC = () => {
         aria-label="Merchant CMS sidebar"
         className="flex-1 overflow-y-auto p-3 space-y-0.5"
       >
-        {MERCHANT_NAV_ITEMS.slice(0, 4).map((item) => {
+        {allowedTopNav.map((item) => {
           const isActive = activeTab === item.id;
           return (
             <button
@@ -198,6 +263,7 @@ export const MerchantShell: React.FC = () => {
         })}
 
         {/* Loyalty & Rewards Module */}
+        {allowedLoyaltySubitems.length > 0 && (
         <div className="pt-0.5">
           <button
             type="button"
@@ -222,7 +288,7 @@ export const MerchantShell: React.FC = () => {
 
           {loyaltyExpanded && (
             <div className="mt-0.5 ml-4 pl-3 border-l border-slate-200 space-y-0.5">
-              {MERCHANT_LOYALTY_SUBITEMS.map((sub) => {
+              {allowedLoyaltySubitems.map((sub) => {
                 const isActive = activeTab === sub.id;
                 return (
                   <button
@@ -242,8 +308,10 @@ export const MerchantShell: React.FC = () => {
             </div>
           )}
         </div>
+        )}
 
         {/* Campaigns & Rewards Module */}
+        {allowedCampaignSubitems.length > 0 && (
         <div className="pt-0.5">
           <button
             type="button"
@@ -268,7 +336,7 @@ export const MerchantShell: React.FC = () => {
 
           {campaignExpanded && (
             <div className="mt-0.5 ml-4 pl-3 border-l border-slate-200 space-y-0.5">
-              {MERCHANT_CAMPAIGN_SUBITEMS.map((sub) => {
+              {allowedCampaignSubitems.map((sub) => {
                 const isActive = activeTab === sub.id;
                 return (
                   <button
@@ -288,8 +356,9 @@ export const MerchantShell: React.FC = () => {
             </div>
           )}
         </div>
+        )}
 
-        {MERCHANT_NAV_ITEMS.slice(4).map((item) => {
+        {allowedBottomNav.map((item) => {
           const isActive = activeTab === item.id;
           const badgeCount =
             item.id === 'bookings'
@@ -329,26 +398,36 @@ export const MerchantShell: React.FC = () => {
         })}
       </nav>
 
-      <div className="p-3 border-t border-slate-200 bg-slate-50/50">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveSystem('user');
-            showToast(`Viewing live User App — check ${merchant.name} updates`);
-          }}
-          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-        >
-          <ExternalLink className="w-3.5 h-3.5 text-orange-600" />
-          <span>View Live in User App</span>
-        </button>
-      </div>
+      {!shareAccess.locked && (
+        <div className="p-3 border-t border-slate-200 bg-slate-50/50">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSystem('user');
+              showToast(`Viewing live User App — check ${merchant.name} updates`);
+            }}
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-orange-600" />
+            <span>View Live in User App</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 
   return (
-    <div className="min-h-[calc(100vh-44px)] bg-slate-100/75 flex">
+    <div
+      className={`${
+        shareAccess.locked ? 'min-h-screen' : 'min-h-[calc(100vh-44px)]'
+      } bg-slate-100/75 flex`}
+    >
       {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-[calc(100vh-44px)]">
+      <aside
+        className={`hidden lg:block w-64 shrink-0 sticky top-0 ${
+          shareAccess.locked ? 'h-screen' : 'h-[calc(100vh-44px)]'
+        }`}
+      >
         {sidebarContent}
       </aside>
 
@@ -379,7 +458,16 @@ export const MerchantShell: React.FC = () => {
 
           <div className="flex items-center gap-3 shrink-0">
             <span className="hidden sm:inline text-xs text-slate-500">
-              Store ID:{' '}
+              {isMerchantRoleLocked && effectiveMerchantRole?.name ? (
+                <>
+                  <strong className="text-slate-700 font-semibold">
+                    {effectiveMerchantRole.name}
+                  </strong>
+                  <span className="mx-1.5 text-slate-300" aria-hidden="true">·</span>
+                </>
+              ) : (
+                'Store ID: '
+              )}
               <span className="font-mono text-slate-700">{merchant.id}</span>
             </span>
             <div className="w-8 h-8 rounded-lg bg-orange-500 text-white font-display font-bold text-xs flex items-center justify-center">
@@ -389,50 +477,75 @@ export const MerchantShell: React.FC = () => {
         </header>
 
         <main className="p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {activeTab === 'overview' && (
-            <MerchantOverview merchant={merchant} onNavigate={handleNavigate} />
-          )}
+          {!isActiveTabAllowed ? (
+            <div className="bg-white rounded-xl border border-slate-200 p-10 text-center max-w-lg mx-auto mt-8 space-y-3">
+              <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+                <Lock className="w-5 h-5" />
+              </div>
+              <h2 className="font-display font-bold text-slate-900 text-lg">
+                No Access
+              </h2>
+              <p className="text-xs text-slate-500">
+                This Merchant CMS link ({effectiveMerchantRole?.name || 'Assigned Access'}) does not include access to this menu.
+              </p>
+              {hasAnyAllowedMenu && (
+                <button
+                  type="button"
+                  onClick={() => handleNavigate(firstAllowedTab)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Go to Allowed Menu
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              {activeTab === 'overview' && (
+                <MerchantOverview merchant={merchant} onNavigate={handleNavigate} />
+              )}
 
-          {activeTab === 'profile' && <MerchantProfile merchant={merchant} />}
+              {activeTab === 'profile' && <MerchantProfile merchant={merchant} />}
 
-          {activeTab === 'menu' && <MerchantMenuPrototype merchant={merchant} />}
+              {activeTab === 'menu' && <MerchantMenuPrototype merchant={merchant} />}
 
-          {activeTab.startsWith('loyalty_') && (
-            <MerchantLoyaltyPrototype
-              merchant={merchant}
-              section={activeTab as MerchantLoyaltySection}
-              onNavigate={handleNavigate}
-            />
-          )}
+              {activeTab.startsWith('loyalty_') && (
+                <MerchantLoyaltyPrototype
+                  merchant={merchant}
+                  section={activeTab as MerchantLoyaltySection}
+                  onNavigate={handleNavigate}
+                />
+              )}
 
-          {activeTab.startsWith('camp_') && (
-            <MerchantCampaignModules
-              section={activeTab as MerchantCampaignSectionId}
-              onNavigate={handleNavigate}
-            />
-          )}
+              {activeTab.startsWith('camp_') && (
+                <MerchantCampaignModules
+                  section={activeTab as MerchantCampaignSectionId}
+                  onNavigate={handleNavigate}
+                />
+              )}
 
-          {(activeTab === 'orders' ||
-            activeTab === 'customer_requests' ||
-            activeTab === 'checkin_verification' ||
-            activeTab === 'reports') && (
-            <MerchantPhase5Pages
-              merchant={merchant}
-              section={activeTab as MerchantPhase5Section}
-            />
-          )}
+              {(activeTab === 'orders' ||
+                activeTab === 'customer_requests' ||
+                activeTab === 'checkin_verification' ||
+                activeTab === 'reports') && (
+                <MerchantPhase5Pages
+                  merchant={merchant}
+                  section={activeTab as MerchantPhase5Section}
+                />
+              )}
 
-          {(activeTab === 'deals' ||
-            activeTab === 'bookings' ||
-            activeTab === 'reviews') && (
-            <MerchantOperations merchant={merchant} section={activeTab} />
-          )}
+              {(activeTab === 'deals' ||
+                activeTab === 'bookings' ||
+                activeTab === 'reviews') && (
+                <MerchantOperations merchant={merchant} section={activeTab} />
+              )}
 
-          {(activeTab === 'photos' ||
-            activeTab === 'vouchers' ||
-            activeTab === 'finance' ||
-            activeTab === 'settings') && (
-            <MerchantAssetsFinance merchant={merchant} section={activeTab} />
+              {(activeTab === 'photos' ||
+                activeTab === 'vouchers' ||
+                activeTab === 'finance' ||
+                activeTab === 'settings') && (
+                <MerchantAssetsFinance merchant={merchant} section={activeTab} />
+              )}
+            </>
           )}
         </main>
       </div>
