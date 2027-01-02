@@ -105,6 +105,7 @@ const SIDEBAR_GROUPS: NavGroup[] = [
       { id: 'loyalty_earning', label: 'Earn Points Settings' },
       { id: 'loyalty_ledger', label: 'Points Ledger' },
       { id: 'loyalty_membership', label: 'Membership Management' },
+      { id: 'loyalty_rewards', label: 'Loyalty Rewards' },
     ],
   },
   {
@@ -114,7 +115,7 @@ const SIDEBAR_GROUPS: NavGroup[] = [
   },
   {
     id: 'coupon_management',
-    label: 'Coupon Management',
+    label: 'Rewards & Coupons',
     icon: <Ticket className="w-4 h-4" />,
   },
   {
