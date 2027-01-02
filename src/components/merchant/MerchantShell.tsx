@@ -154,12 +154,12 @@ export const MerchantShell: React.FC = () => {
 
   const canView = (menuId: string) => canMerchantRoleViewMenu(effectiveMerchantRole, menuId);
 
-  const allowedTopNav = MERCHANT_NAV_ITEMS.slice(0, 4).filter((i) => canView(i.id));
+  const allowedTopNav = MERCHANT_NAV_ITEMS.filter((i) => canView(i.id));
   const allowedLoyaltySubitems = MERCHANT_LOYALTY_SUBITEMS.filter((s) => canView(s.id));
   const allowedCampaignSubitems = MERCHANT_CAMPAIGN_SUBITEMS.filter((s) => canView(s.id));
   const allowedRewardSubitems = MERCHANT_REWARD_SUBITEMS.filter((s) => canView(s.id));
   const allowedVoteSubitems = MERCHANT_VOTE_SUBITEMS.filter((s) => canView(s.id));
-  const allowedBottomNav = MERCHANT_NAV_ITEMS.slice(4).filter((i) => canView(i.id));
+  const allowedBottomNav: MerchantNavItem[] = [];
 
   const firstAllowedTab: MerchantTab =
     allowedTopNav[0]?.id ??
@@ -261,6 +261,11 @@ export const MerchantShell: React.FC = () => {
         aria-label="Merchant CMS sidebar"
         className="flex-1 overflow-y-auto p-3 space-y-0.5"
       >
+        {allowedTopNav.length > 0 && (
+          <div className="px-3 pt-1 pb-1">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Store Management</p>
+          </div>
+        )}
         {allowedTopNav.map((item) => {
           const isActive = activeTab === item.id;
           return (
@@ -338,7 +343,7 @@ export const MerchantShell: React.FC = () => {
             aria-expanded={campaignExpanded}
             onClick={() => setCampaignExpanded((v) => !v)}
             className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-              activeTab.startsWith('camp_')
+              MERCHANT_CAMPAIGN_SUBITEMS.some((item) => item.id === activeTab)
                 ? 'text-orange-700 bg-orange-50/60'
                 : 'text-slate-700 hover:bg-slate-50'
             }`}
