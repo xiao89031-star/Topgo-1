@@ -98,9 +98,15 @@ const MERCHANT_CAMPAIGN_SUBITEMS: { id: MerchantCampaignSectionId; label: string
   { id: 'camp_dashboard', label: 'Campaign Dashboard' },
   { id: 'camp_my_campaigns', label: 'My Campaigns' },
   { id: 'camp_create', label: 'Create Campaign' },
-  { id: 'camp_winners', label: 'Winners & Rewards' },
-  { id: 'camp_redemption', label: 'Coupon Redemption' },
   { id: 'camp_store_settings', label: 'Store Settings' },
+];
+
+const MERCHANT_REWARD_SUBITEMS: { id: MerchantCampaignSectionId; label: string }[] = [
+  { id: 'camp_redemption', label: 'Coupon Redemption' },
+];
+
+const MERCHANT_VOTE_SUBITEMS: { id: MerchantCampaignSectionId; label: string }[] = [
+  { id: 'camp_winners', label: 'Vote Results & Winners' },
 ];
 
 export const MerchantShell: React.FC = () => {
@@ -108,6 +114,8 @@ export const MerchantShell: React.FC = () => {
   const [activeTab, setActiveTab] = useState<MerchantTab>('overview');
   const [loyaltyExpanded, setLoyaltyExpanded] = useState(true);
   const [campaignExpanded, setCampaignExpanded] = useState(true);
+  const [rewardsExpanded, setRewardsExpanded] = useState(true);
+  const [voteExpanded, setVoteExpanded] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const merchant =
@@ -149,12 +157,16 @@ export const MerchantShell: React.FC = () => {
   const allowedTopNav = MERCHANT_NAV_ITEMS.slice(0, 4).filter((i) => canView(i.id));
   const allowedLoyaltySubitems = MERCHANT_LOYALTY_SUBITEMS.filter((s) => canView(s.id));
   const allowedCampaignSubitems = MERCHANT_CAMPAIGN_SUBITEMS.filter((s) => canView(s.id));
+  const allowedRewardSubitems = MERCHANT_REWARD_SUBITEMS.filter((s) => canView(s.id));
+  const allowedVoteSubitems = MERCHANT_VOTE_SUBITEMS.filter((s) => canView(s.id));
   const allowedBottomNav = MERCHANT_NAV_ITEMS.slice(4).filter((i) => canView(i.id));
 
   const firstAllowedTab: MerchantTab =
     allowedTopNav[0]?.id ??
     allowedLoyaltySubitems[0]?.id ??
     allowedCampaignSubitems[0]?.id ??
+    allowedRewardSubitems[0]?.id ??
+    allowedVoteSubitems[0]?.id ??
     allowedBottomNav[0]?.id ??
     'overview';
 
@@ -162,6 +174,8 @@ export const MerchantShell: React.FC = () => {
     allowedTopNav.length > 0 ||
     allowedLoyaltySubitems.length > 0 ||
     allowedCampaignSubitems.length > 0 ||
+    allowedRewardSubitems.length > 0 ||
+    allowedVoteSubitems.length > 0 ||
     allowedBottomNav.length > 0;
 
   const isActiveTabAllowed = canView(activeTab);
@@ -197,16 +211,22 @@ export const MerchantShell: React.FC = () => {
     MERCHANT_NAV_ITEMS.find((n) => n.id === activeTab)?.label ||
     MERCHANT_LOYALTY_SUBITEMS.find((n) => n.id === activeTab)?.label ||
     MERCHANT_CAMPAIGN_SUBITEMS.find((n) => n.id === activeTab)?.label ||
+    MERCHANT_REWARD_SUBITEMS.find((n) => n.id === activeTab)?.label ||
+    MERCHANT_VOTE_SUBITEMS.find((n) => n.id === activeTab)?.label ||
     'Overview';
 
   const handleNavigate = (tab: string) => {
     const validMain = MERCHANT_NAV_ITEMS.some((item) => item.id === tab);
     const validLoyalty = MERCHANT_LOYALTY_SUBITEMS.some((item) => item.id === tab);
     const validCampaign = MERCHANT_CAMPAIGN_SUBITEMS.some((item) => item.id === tab);
-    if ((validMain || validLoyalty || validCampaign) && canView(tab)) {
+    const validReward = MERCHANT_REWARD_SUBITEMS.some((item) => item.id === tab);
+    const validVote = MERCHANT_VOTE_SUBITEMS.some((item) => item.id === tab);
+    if ((validMain || validLoyalty || validCampaign || validReward || validVote) && canView(tab)) {
       setActiveTab(tab as MerchantTab);
       if (validLoyalty) setLoyaltyExpanded(true);
       if (validCampaign) setCampaignExpanded(true);
+      if (validReward) setRewardsExpanded(true);
+      if (validVote) setVoteExpanded(true);
       setMobileMenuOpen(false);
     }
   };
@@ -277,7 +297,7 @@ export const MerchantShell: React.FC = () => {
           >
             <span className="flex items-center gap-2.5 min-w-0">
               <Award className="w-4 h-4" />
-              <span className="truncate">Loyalty &amp; Rewards</span>
+              <span className="truncate">Loyalty Management</span>
             </span>
             {loyaltyExpanded ? (
               <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
@@ -325,7 +345,7 @@ export const MerchantShell: React.FC = () => {
           >
             <span className="flex items-center gap-2.5 min-w-0">
               <Flame className="w-4 h-4" />
-              <span className="truncate">Campaigns &amp; Rewards</span>
+              <span className="truncate">Campaign Center</span>
             </span>
             {campaignExpanded ? (
               <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
@@ -356,6 +376,95 @@ export const MerchantShell: React.FC = () => {
             </div>
           )}
         </div>
+        )}
+
+
+        {/* Rewards & Coupons — existing coupon redemption workflow */}
+        {allowedRewardSubitems.length > 0 && (
+          <div className="pt-0.5">
+            <button
+              type="button"
+              aria-expanded={rewardsExpanded}
+              onClick={() => setRewardsExpanded((v) => !v)}
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'camp_redemption'
+                  ? 'text-orange-700 bg-orange-50/60'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Ticket className="w-4 h-4" />
+                <span className="truncate">Rewards &amp; Coupons</span>
+              </span>
+              {rewardsExpanded ? (
+                <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+              )}
+            </button>
+            {rewardsExpanded && (
+              <div className="mt-0.5 ml-4 pl-3 border-l border-slate-200 space-y-0.5">
+                {allowedRewardSubitems.map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => handleNavigate(sub.id)}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      activeTab === sub.id
+                        ? 'bg-orange-500 text-white font-semibold'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Vote results reuse the existing winners and rewards view */}
+        {allowedVoteSubitems.length > 0 && (
+          <div className="pt-0.5">
+            <button
+              type="button"
+              aria-expanded={voteExpanded}
+              onClick={() => setVoteExpanded((v) => !v)}
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'camp_winners'
+                  ? 'text-orange-700 bg-orange-50/60'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Award className="w-4 h-4" />
+                <span className="truncate">Vote Results &amp; Winners</span>
+              </span>
+              {voteExpanded ? (
+                <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+              )}
+            </button>
+            {voteExpanded && (
+              <div className="mt-0.5 ml-4 pl-3 border-l border-slate-200 space-y-0.5">
+                {allowedVoteSubitems.map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => handleNavigate(sub.id)}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      activeTab === sub.id
+                        ? 'bg-orange-500 text-white font-semibold'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         )}
 
         {allowedBottomNav.map((item) => {
