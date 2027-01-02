@@ -97,7 +97,7 @@ const SIDEBAR_GROUPS: NavGroup[] = [
   { id: 'users', label: 'Users', icon: <Users className="w-4 h-4" /> },
   { id: 'deals', label: 'Group Deals', icon: <Tag className="w-4 h-4" /> },
   {
-    id: 'loyalty_rewards',
+    id: 'loyalty_management',
     label: 'Loyalty Management',
     icon: <Award className="w-4 h-4" />,
     children: [
@@ -270,7 +270,7 @@ export const PlatformShell: React.FC = () => {
   const [lastCmsSection, setLastCmsSection] = useState<string>('home_banners');
   const [phase4DeepLinkId, setPhase4DeepLinkId] = useState<string | undefined>(undefined);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
-    loyalty_rewards: true,
+    loyalty_management: true,
     platform_configuration: true,
     product_catalog: true,
     business_rules: true,
