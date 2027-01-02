@@ -98,7 +98,7 @@ const SIDEBAR_GROUPS: NavGroup[] = [
   { id: 'deals', label: 'Group Deals', icon: <Tag className="w-4 h-4" /> },
   {
     id: 'loyalty_rewards',
-    label: 'Loyalty & Rewards',
+    label: 'Loyalty Management',
     icon: <Award className="w-4 h-4" />,
     children: [
       { id: 'loyalty_dashboard', label: 'Loyalty Dashboard' },
@@ -109,7 +109,7 @@ const SIDEBAR_GROUPS: NavGroup[] = [
   },
   {
     id: 'campaign_management',
-    label: 'Campaign Management',
+    label: 'Campaign Center',
     icon: <Flame className="w-4 h-4" />,
   },
   {
