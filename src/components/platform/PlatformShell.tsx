@@ -97,24 +97,25 @@ const SIDEBAR_GROUPS: NavGroup[] = [
   { id: 'users', label: 'Users', icon: <Users className="w-4 h-4" /> },
   { id: 'deals', label: 'Group Deals', icon: <Tag className="w-4 h-4" /> },
   {
-    id: 'loyalty_rewards',
-    label: 'Loyalty & Rewards',
+    id: 'loyalty_management',
+    label: 'Loyalty Management',
     icon: <Award className="w-4 h-4" />,
     children: [
       { id: 'loyalty_dashboard', label: 'Loyalty Dashboard' },
       { id: 'loyalty_earning', label: 'Earn Points Settings' },
       { id: 'loyalty_ledger', label: 'Points Ledger' },
       { id: 'loyalty_membership', label: 'Membership Management' },
+      { id: 'loyalty_rewards', label: 'Loyalty Rewards' },
     ],
   },
   {
     id: 'campaign_management',
-    label: 'Campaign Management',
+    label: 'Campaign Center',
     icon: <Flame className="w-4 h-4" />,
   },
   {
     id: 'coupon_management',
-    label: 'Coupon Management',
+    label: 'Rewards & Coupons',
     icon: <Ticket className="w-4 h-4" />,
   },
   {
@@ -269,7 +270,7 @@ export const PlatformShell: React.FC = () => {
   const [lastCmsSection, setLastCmsSection] = useState<string>('home_banners');
   const [phase4DeepLinkId, setPhase4DeepLinkId] = useState<string | undefined>(undefined);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
-    loyalty_rewards: true,
+    loyalty_management: true,
     platform_configuration: true,
     product_catalog: true,
     business_rules: true,
