@@ -32,6 +32,7 @@ import {
   RecommendationSettings,
   Review,
   ReviewTag,
+  RolePermission,
   ShopCategory,
   ShopSubcategory,
   SortingConfig,
@@ -51,6 +52,7 @@ import {
   setInMemoryUserToken,
   userApiRequest,
 } from '../services/platformApi';
+import { getShareAccessFromUrl } from '../utils/shareAccess';
 
 export interface UserMeData {
   user: UserAccount;
@@ -321,9 +323,35 @@ function swapOrder<T extends { id: string }>(
   });
 }
 
+const ROLES_STORAGE_KEY = 'topgo_roles_v1';
+
+function loadSavedRoles(): RolePermission[] | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(ROLES_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+    return parsed as RolePermission[];
+  } catch {
+    return null;
+  }
+}
+
+function persistRoles(roles: RolePermission[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(ROLES_STORAGE_KEY, JSON.stringify(roles));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 function loadInitialState(): TopGoState {
+  const savedRoles = loadSavedRoles();
   return {
     ...INITIAL_TOPGO_STATE,
+    roles: savedRoles ?? INITIAL_TOPGO_STATE.roles,
     reviewTags: syncReviewTagMentionCounts(
       INITIAL_TOPGO_STATE.reviews,
       INITIAL_TOPGO_STATE.reviewTags
@@ -332,9 +360,20 @@ function loadInitialState(): TopGoState {
 }
 
 export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const initialShare = useMemo(() => getShareAccessFromUrl(), []);
   const [state, setState] = useState<TopGoState>(loadInitialState);
-  const [activeSystem, setActiveSystem] = useState<ActiveSystem>('user');
-  const [activeMerchantId, setActiveMerchantId] = useState<string>('m_malis');
+  const [activeSystem, setActiveSystem] = useState<ActiveSystem>(
+    initialShare.system ?? 'user'
+  );
+  const [activeMerchantId, setActiveMerchantId] = useState<string>(() => {
+    if (
+      initialShare.merchantId &&
+      INITIAL_TOPGO_STATE.merchants.some((m) => m.id === initialShare.merchantId)
+    ) {
+      return initialShare.merchantId;
+    }
+    return 'm_malis';
+  });
   const [language, setLanguage] = useState<Language>('en');
   const [selectedCity, setSelectedCity] = useState<string>('Phnom Penh');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -1612,24 +1651,24 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     const updateRoleVisibleMenus = (roleId: string, menuIds: string[]) => {
-      setState((prev) => ({
-        ...prev,
-        roles: prev.roles.map((r) =>
+      setState((prev) => {
+        const nextRoles = prev.roles.map((r) =>
           r.id === roleId
             ? {
                 ...r,
                 visibleMenus: roleId === 'role_super' ? ['*'] : Array.from(new Set(menuIds)),
               }
             : r
-        ),
-      }));
+        );
+        persistRoles(nextRoles);
+        return { ...prev, roles: nextRoles };
+      });
     };
 
     const addRole: TopGoContextValue['addRole'] = ({ name, description, visibleMenus }) => {
       const id = makeId('role');
-      setState((prev) => ({
-        ...prev,
-        roles: [
+      setState((prev) => {
+        const nextRoles = [
           ...prev.roles,
           {
             id,
@@ -1638,20 +1677,26 @@ export const TopGoProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             permissions: ['dashboard.read'],
             visibleMenus: visibleMenus ?? ['overview'],
           },
-        ],
-      }));
+        ];
+        persistRoles(nextRoles);
+        return { ...prev, roles: nextRoles };
+      });
       return id;
     };
 
     const deleteRole = (roleId: string) => {
       if (roleId === 'role_super') return;
-      setState((prev) => ({
-        ...prev,
-        roles: prev.roles.filter((r) => r.id !== roleId),
-        adminAccounts: prev.adminAccounts.map((a) =>
-          a.roleId === roleId ? { ...a, roleId: 'role_viewer' } : a
-        ),
-      }));
+      setState((prev) => {
+        const nextRoles = prev.roles.filter((r) => r.id !== roleId);
+        persistRoles(nextRoles);
+        return {
+          ...prev,
+          roles: nextRoles,
+          adminAccounts: prev.adminAccounts.map((a) =>
+            a.roleId === roleId ? { ...a, roleId: 'role_viewer' } : a
+          ),
+        };
+      });
     };
 
     const saveMerchantStaff: TopGoContextValue['saveMerchantStaff'] = (staff) => {

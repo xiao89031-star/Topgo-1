@@ -3,7 +3,9 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   Eye,
+  Link2,
   Lock,
   Plus,
   Search,
@@ -17,6 +19,11 @@ import {
   canRoleViewMenu,
   getEffectiveVisibleMenus,
 } from '../../data/platformMenus';
+import {
+  buildMerchantShareUrl,
+  buildRoleShareUrl,
+  buildUserShareUrl,
+} from '../../utils/shareAccess';
 
 interface MenuPermissionsPageProps {
   onPreviewRole?: (roleId: string | null) => void;
@@ -93,9 +100,40 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
   const [newRoleName, setNewRoleName] = useState('');
   const [newRoleDesc, setNewRoleDesc] = useState('');
   const [copyFromRoleId, setCopyFromRoleId] = useState('empty');
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [shareMerchantId, setShareMerchantId] = useState<string>(
+    state.merchants[0]?.id ?? 'm_malis'
+  );
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const selectedRole =
     state.roles.find((r) => r.id === selectedRoleId) ?? state.roles[0];
+
+  const copyShareUrl = async (url: string, key: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedKey(key);
+      showToast(`Copied share link for ${label}.`);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
+    } catch {
+      try {
+        const input = document.createElement('textarea');
+        input.value = url;
+        input.style.position = 'fixed';
+        input.style.opacity = '0';
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+        setCopiedKey(key);
+        showToast(`Copied share link for ${label}.`);
+        setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
+      } catch {
+        setShareModalOpen(true);
+        showToast('Open Share Links to copy the URL manually.');
+      }
+    }
+  };
 
   const filteredTree = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -222,6 +260,14 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
           )}
           <button
             type="button"
+            onClick={() => setShareModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer whitespace-nowrap"
+          >
+            <Link2 className="w-3.5 h-3.5 text-orange-600" />
+            Share Links
+          </button>
+          <button
+            type="button"
             onClick={() => setCreateOpen(true)}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
@@ -263,23 +309,44 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                       : `${count} / ${ALL_PLATFORM_MENU_IDS.length} menus`}
                   </p>
                 </div>
-                {onPreviewRole && (
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      onPreviewRole(isPreviewing ? null : r.id);
+                      void copyShareUrl(buildRoleShareUrl(r), `card_${r.id}`, r.name);
                     }}
-                    title="Preview sidebar as this role"
-                    className={`p-1.5 rounded-lg border transition-colors cursor-pointer shrink-0 ${
-                      isPreviewing
-                        ? 'bg-orange-500 border-orange-500 text-white'
+                    title="Copy no-login share link for this role"
+                    className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                      copiedKey === `card_${r.id}`
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
                         : 'border-slate-200 text-slate-500 hover:text-orange-600 hover:border-orange-300'
                     }`}
                   >
-                    <Eye className="w-3.5 h-3.5" />
+                    {copiedKey === `card_${r.id}` ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Link2 className="w-3.5 h-3.5" />
+                    )}
                   </button>
-                )}
+                  {onPreviewRole && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onPreviewRole(isPreviewing ? null : r.id);
+                      }}
+                      title="Preview sidebar as this role"
+                      className={`p-1.5 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                        isPreviewing
+                          ? 'bg-orange-500 border-orange-500 text-white'
+                          : 'border-slate-200 text-slate-500 hover:text-orange-600 hover:border-orange-300'
+                      }`}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
               {members.length > 0 && (
                 <p className="text-[11px] text-slate-400 mt-2 truncate">
@@ -331,6 +398,27 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
                 className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-orange-400"
               />
             </div>
+
+            {viewMode === 'by_role' && selectedRole && (
+              <button
+                type="button"
+                onClick={() =>
+                  void copyShareUrl(
+                    buildRoleShareUrl(selectedRole),
+                    `toolbar_${selectedRole.id}`,
+                    selectedRole.name
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-orange-200 bg-orange-50 text-xs font-semibold text-orange-700 hover:bg-orange-100 cursor-pointer whitespace-nowrap"
+              >
+                {copiedKey === `toolbar_${selectedRole.id}` ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Link2 className="w-3.5 h-3.5" />
+                )}
+                <span>Copy Share Link</span>
+              </button>
+            )}
 
             {viewMode === 'by_role' && selectedRole && selectedRole.id !== 'role_super' && (
               <>
@@ -763,6 +851,191 @@ export const MenuPermissionsPage: React.FC<MenuPermissionsPageProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {shareModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setShareModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Share Access Links"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-2xl overflow-hidden max-h-[85vh] flex flex-col"
+          >
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <div>
+                <h2 className="font-display font-bold text-slate-900 text-base">
+                  Assigned Share Links
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  No login needed. Recipients only see the assigned system and menus — switcher bars are hidden.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close share links dialog"
+                onClick={() => setShareModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5 overflow-y-auto text-xs">
+              {/* Platform CMS Role Links */}
+              <div className="space-y-2.5">
+                <p className="font-semibold text-slate-900">
+                  Platform CMS Links (by Role)
+                </p>
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                  {state.roles.map((r) => {
+                    const url = buildRoleShareUrl(r);
+                    const isCopied = copiedKey === `modal_${r.id}`;
+                    const menuCount = getVisibleCount(r.id);
+                    return (
+                      <div key={r.id} className="p-3.5 bg-white space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 truncate">
+                              {r.name}
+                              {r.id === 'role_super' && (
+                                <span className="ml-2 text-[11px] font-normal text-amber-700">
+                                  Full access — keep private
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-[11px] text-slate-500 tabular-nums">
+                              {r.id === 'role_super'
+                                ? 'All Platform CMS menus'
+                                : `${menuCount} / ${ALL_PLATFORM_MENU_IDS.length} assigned menus`}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void copyShareUrl(url, `modal_${r.id}`, r.name)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                              isCopied
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-orange-500 hover:bg-orange-600 text-white'
+                            }`}
+                          >
+                            {isCopied ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            <span>{isCopied ? 'Copied' : 'Copy Link'}</span>
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          readOnly
+                          value={url}
+                          onFocus={(e) => e.currentTarget.select()}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-600"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* User Side & Merchant CMS Links */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl border border-slate-200 space-y-2.5">
+                  <div>
+                    <p className="font-semibold text-slate-900">User App Only</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Locks visitor to the consumer User Side view.
+                    </p>
+                  </div>
+                  <input
+                    type="text"
+                    readOnly
+                    value={buildUserShareUrl()}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyShareUrl(buildUserShareUrl(), 'modal_user', 'User App')
+                    }
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold cursor-pointer"
+                  >
+                    {copiedKey === 'modal_user' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedKey === 'modal_user' ? 'Copied' : 'Copy User Link'}</span>
+                  </button>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 space-y-2.5">
+                  <div>
+                    <p className="font-semibold text-slate-900">Merchant CMS Store</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Locks visitor to one specific store dashboard.
+                    </p>
+                  </div>
+                  <select
+                    aria-label="Select store for share link"
+                    value={shareMerchantId}
+                    onChange={(e) => setShareMerchantId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                  >
+                    {state.merchants.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const storeName =
+                        state.merchants.find((m) => m.id === shareMerchantId)?.name ||
+                        'Merchant Store';
+                      void copyShareUrl(
+                        buildMerchantShareUrl(shareMerchantId),
+                        'modal_merchant',
+                        storeName
+                      );
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold cursor-pointer"
+                  >
+                    {copiedKey === 'modal_merchant' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {copiedKey === 'modal_merchant' ? 'Copied' : 'Copy Merchant Link'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <p className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
+                Tip: Custom role menu assignments are encoded right inside the link URL, so links work on GitHub Pages across different devices without a backend database. Changing a role’s menus later requires copying and sending the updated link.
+              </p>
+            </div>
+
+            <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50/70 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(false)}
+                className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

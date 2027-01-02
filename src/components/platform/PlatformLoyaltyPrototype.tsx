@@ -1984,21 +1984,38 @@ export const PlatformLoyaltyPrototype: React.FC<{
                 <div className="grid grid-cols-3 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-100 text-center tabular-nums">
                   <div>
                     <p className="text-[11px] text-slate-500">Original Price</p>
-                    <p className="font-bold text-slate-900">
+                    <p className="font-mono font-bold text-slate-900">
                       ${viewingReward.originalPrice.toFixed(2)}
                     </p>
                   </div>
                   <div>
                     <p className="text-[11px] text-slate-500">Required Points</p>
-                    <p className="font-bold text-orange-600">
+                    <p className="font-mono font-bold text-orange-600">
                       {viewingReward.requiredPoints} pts
+                    </p>
+                    {viewingReward.originalPrice > 0 && (
+                      <p className="text-[10px] text-slate-400 font-mono">
+                        {Math.round(viewingReward.requiredPoints / viewingReward.originalPrice)} pts/$1
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-slate-500">Stock Left</p>
+                    <p className="font-mono font-bold text-slate-900">
+                      {viewingReward.availableQuantity} / {viewingReward.totalQuantity}
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <p className="font-semibold text-slate-700">Validity Period</p>
+                    <p className="font-mono text-slate-600 mt-0.5 tabular-nums">
+                      {viewingReward.validFrom} – {viewingReward.validUntil}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-slate-500">Remaining Qty</p>
-                    <p className="font-bold text-slate-900">
-                      {viewingReward.availableQuantity}
-                    </p>
+                    <p className="font-semibold text-slate-700">Reward ID</p>
+                    <p className="font-mono text-slate-600 mt-0.5">{viewingReward.id}</p>
                   </div>
                 </div>
                 <div>
@@ -2007,6 +2024,16 @@ export const PlatformLoyaltyPrototype: React.FC<{
                     {viewingReward.applicableBranches.join(' · ')}
                   </p>
                 </div>
+                {viewingReward.howItWorks.length > 0 && (
+                  <div>
+                    <p className="font-semibold text-slate-700">Redemption Instructions</p>
+                    <ol className="list-decimal list-inside text-slate-600 mt-1 space-y-0.5 leading-relaxed">
+                      {viewingReward.howItWorks.map((step, idx) => (
+                        <li key={idx}>{step}</li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
                 {viewingReward.reviewNote && (
                   <p className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
                     Review Note: {viewingReward.reviewNote}

@@ -1202,8 +1202,17 @@ interface LoyaltyPrototypeContextValue {
     validFrom: string;
     validUntil: string;
     applicableBranches: string[];
+    howItWorks?: string[];
     submitForApproval: boolean;
   }) => { ok: boolean; error?: string; reward?: LoyaltyReward };
+  toggleMerchantRewardStatus: (
+    id: string,
+    merchantId: string
+  ) => { ok: boolean; error?: string };
+  deleteMerchantReward: (
+    id: string,
+    merchantId: string
+  ) => { ok: boolean; error?: string };
   verifyVoucherCode: (
     code: string,
     merchantId: string
@@ -1661,11 +1670,17 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
         if (!params.image.trim()) {
           return { ok: false, error: 'Please upload or choose a reward image.' };
         }
+        if (!Number.isFinite(params.originalPrice) || params.originalPrice <= 0) {
+          return { ok: false, error: 'Original price must be greater than $0.00.' };
+        }
         if (params.requiredPoints <= 0) {
           return { ok: false, error: 'Required points must be greater than 0.' };
         }
         if (params.availableQuantity < 0) {
           return { ok: false, error: 'Available quantity cannot be negative.' };
+        }
+        if (params.validFrom && params.validUntil && params.validUntil < params.validFrom) {
+          return { ok: false, error: 'Valid Until cannot be earlier than Valid From.' };
         }
         if (params.applicableBranches.length === 0) {
           return { ok: false, error: 'Select at least one applicable shop branch.' };
@@ -1673,11 +1688,25 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
 
         const today = new Date().toISOString().slice(0, 10);
         const existing = params.id ? rewards.find((r) => r.id === params.id) : undefined;
+        const alreadyClaimed = existing
+          ? Math.max(0, existing.totalQuantity - existing.availableQuantity)
+          : 0;
+        const roundedAvailable = Math.round(params.availableQuantity);
         const nextStatus: LoyaltyRewardStatus = params.submitForApproval
           ? 'Pending Approval'
           : existing?.status === 'Approved'
           ? 'Pending Approval'
           : 'Draft';
+
+        const cleanedSteps = params.howItWorks
+          ?.map((s) => s.trim())
+          .filter(Boolean);
+
+        const defaultSteps = [
+          'Redeem with your TopGo Points to generate a digital QR voucher.',
+          `Visit any selected ${params.merchantName} branch before expiration.`,
+          'Present your voucher QR code to staff before payment.',
+        ];
 
         const saved: LoyaltyReward = {
           id: params.id || `rew_${Date.now().toString(36)}`,
@@ -1689,20 +1718,17 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
           image: params.image.trim(),
           originalPrice: Number(params.originalPrice.toFixed(2)),
           requiredPoints: Math.round(params.requiredPoints),
-          totalQuantity: existing
-            ? Math.max(existing.totalQuantity, params.availableQuantity)
-            : params.availableQuantity,
-          availableQuantity: Math.round(params.availableQuantity),
+          totalQuantity: existing ? alreadyClaimed + roundedAvailable : roundedAvailable,
+          availableQuantity: roundedAvailable,
           validFrom: params.validFrom || today,
           validUntil: params.validUntil || addDaysIso(60),
           applicableBranches: params.applicableBranches,
           nearestBranch: params.applicableBranches[0],
           distanceKm: existing?.distanceKm ?? 1.2,
-          howItWorks: existing?.howItWorks ?? [
-            'Redeem with your TopGo Points to generate a digital QR voucher.',
-            `Visit any selected ${params.merchantName} branch before expiration.`,
-            'Present your voucher QR code to staff before payment.',
-          ],
+          howItWorks:
+            cleanedSteps && cleanedSteps.length > 0
+              ? cleanedSteps
+              : existing?.howItWorks ?? defaultSteps,
           status: nextStatus,
           reviewNote: undefined,
           createdAt: existing?.createdAt ?? today,
@@ -1715,11 +1741,71 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
         showToast(
           params.submitForApproval
             ? `"${saved.name}" submitted to Platform CMS for approval.`
+            : existing?.status === 'Approved'
+            ? `"${saved.name}" updated and resubmitted for Platform CMS review.`
             : `Saved "${saved.name}" as Draft.`
         );
         return { ok: true, reward: saved };
       },
       [rewards, showToast]
+    );
+
+  const toggleMerchantRewardStatus: LoyaltyPrototypeContextValue['toggleMerchantRewardStatus'] =
+    useCallback(
+      (id, merchantId) => {
+        const target = rewards.find((r) => r.id === id && r.merchantId === merchantId);
+        if (!target) {
+          return { ok: false, error: 'Reward not found.' };
+        }
+        if (target.status !== 'Approved' && target.status !== 'Inactive') {
+          return {
+            ok: false,
+            error: 'Only Live or Inactive rewards can be paused or resumed.',
+          };
+        }
+        const nextStatus: LoyaltyRewardStatus =
+          target.status === 'Approved' ? 'Inactive' : 'Approved';
+        const today = new Date().toISOString().slice(0, 10);
+        setRewards((prev) =>
+          prev.map((r) =>
+            r.id === id ? { ...r, status: nextStatus, updatedAt: today } : r
+          )
+        );
+        showToast(
+          nextStatus === 'Inactive'
+            ? `Paused "${target.name}". Hidden from User App.`
+            : `Resumed "${target.name}". Now live in User App.`
+        );
+        return { ok: true };
+      },
+      [rewards, showToast]
+    );
+
+  const deleteMerchantReward: LoyaltyPrototypeContextValue['deleteMerchantReward'] =
+    useCallback(
+      (id, merchantId) => {
+        const target = rewards.find((r) => r.id === id && r.merchantId === merchantId);
+        if (!target) {
+          return { ok: false, error: 'Reward not found.' };
+        }
+        if (target.status !== 'Draft' && target.status !== 'Rejected') {
+          return {
+            ok: false,
+            error: 'Only Draft or Rejected rewards can be deleted.',
+          };
+        }
+        const hasVouchers = vouchers.some((v) => v.rewardId === id);
+        if (hasVouchers) {
+          return {
+            ok: false,
+            error: 'Cannot delete a reward that already has issued vouchers.',
+          };
+        }
+        setRewards((prev) => prev.filter((r) => r.id !== id));
+        showToast(`Deleted "${target.name}".`);
+        return { ok: true };
+      },
+      [rewards, vouchers, showToast]
     );
 
   const verifyVoucherCode: LoyaltyPrototypeContextValue['verifyVoucherCode'] =
@@ -2256,6 +2342,8 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
       moderateReward,
       markSettlementCompleted,
       saveMerchantReward,
+      toggleMerchantRewardStatus,
+      deleteMerchantReward,
       verifyVoucherCode,
       confirmVoucherRedemption,
       performUserCheckin,
@@ -2286,6 +2374,8 @@ export const LoyaltyPrototypeProvider: React.FC<{ children: React.ReactNode }> =
       moderateReward,
       markSettlementCompleted,
       saveMerchantReward,
+      toggleMerchantRewardStatus,
+      deleteMerchantReward,
       verifyVoucherCode,
       confirmVoucherRedemption,
       performUserCheckin,

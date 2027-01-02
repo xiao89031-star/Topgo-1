@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   BarChart3,
@@ -81,6 +81,8 @@ import {
   PlatformCampaignModules,
   PlatformCampaignSectionId,
 } from '../campaign-platform/PlatformCampaignModules';
+import { RolePermission } from '../../types/topgo';
+import { getShareAccessFromUrl } from '../../utils/shareAccess';
 
 interface NavGroup {
   id: string;
@@ -283,10 +285,38 @@ export const PlatformShell: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [previewRoleId, setPreviewRoleId] = useState<string | null>(null);
 
-  const effectiveRoleId = previewRoleId ?? 'role_super';
-  const effectiveRole =
-    state.roles.find((r) => r.id === effectiveRoleId) ??
-    state.roles.find((r) => r.id === 'role_super');
+  const shareAccess = useMemo(() => getShareAccessFromUrl(), []);
+  const isRoleLocked =
+    shareAccess.locked &&
+    Boolean(shareAccess.roleId || shareAccess.assignedMenus !== undefined);
+
+  const effectiveRole: RolePermission | undefined = useMemo(() => {
+    if (isRoleLocked) {
+      if (shareAccess.assignedMenus !== undefined) {
+        return {
+          id: shareAccess.roleId || 'role_shared',
+          name:
+            shareAccess.roleName ||
+            state.roles.find((r) => r.id === shareAccess.roleId)?.name ||
+            'Assigned Access',
+          description: 'Assigned menu access via share link',
+          permissions: ['dashboard.read'],
+          visibleMenus: shareAccess.assignedMenus,
+        };
+      }
+      if (shareAccess.roleId) {
+        return (
+          state.roles.find((r) => r.id === shareAccess.roleId) ??
+          state.roles.find((r) => r.id === 'role_viewer')
+        );
+      }
+    }
+    const effectiveRoleId = previewRoleId ?? 'role_super';
+    return (
+      state.roles.find((r) => r.id === effectiveRoleId) ??
+      state.roles.find((r) => r.id === 'role_super')
+    );
+  }, [isRoleLocked, shareAccess, previewRoleId, state.roles]);
 
   const visibleSidebarGroups = SIDEBAR_GROUPS.map((group) => {
     if (!group.children) {
@@ -308,6 +338,12 @@ export const PlatformShell: React.FC = () => {
     }
     return 'overview';
   })();
+
+  useEffect(() => {
+    if (!isCurrentSectionAllowed && visibleSidebarGroups.length > 0) {
+      setActiveSection(firstAllowedSectionId);
+    }
+  }, [isCurrentSectionAllowed, firstAllowedSectionId, visibleSidebarGroups.length]);
 
   const navigateTo = (id: string) => {
     const resolvedId =
@@ -453,9 +489,17 @@ export const PlatformShell: React.FC = () => {
   }
 
   return (
-    <div className="min-h-[calc(100vh-44px)] bg-slate-100/75 flex">
+    <div
+      className={`${
+        shareAccess.locked ? 'min-h-screen' : 'min-h-[calc(100vh-44px)]'
+      } bg-slate-100/75 flex`}
+    >
       {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-[calc(100vh-44px)]">
+      <aside
+        className={`hidden lg:block w-64 shrink-0 sticky top-0 ${
+          shareAccess.locked ? 'h-screen' : 'h-[calc(100vh-44px)]'
+        }`}
+      >
         {sidebarContent}
       </aside>
 
@@ -500,29 +544,37 @@ export const PlatformShell: React.FC = () => {
                 <>
                   <div className="text-right hidden sm:block">
                     <p className="text-xs font-semibold text-slate-900 leading-tight">
-                      {adminName}
+                      {isRoleLocked ? effectiveRole?.name || 'Assigned User' : adminName}
                     </p>
-                    <select
-                      aria-label="Preview role permissions"
-                      value={previewRoleId ?? 'role_super'}
-                      onChange={(e) =>
-                        setPreviewRoleId(
-                          e.target.value === 'role_super' ? null : e.target.value
-                        )
-                      }
-                      className={`text-[11px] leading-tight bg-transparent text-right cursor-pointer focus:outline-none ${
-                        previewRoleId ? 'text-orange-600 font-semibold' : 'text-slate-500'
-                      }`}
-                    >
-                      {state.roles.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
+                    {isRoleLocked ? (
+                      <p className="text-[11px] leading-tight text-slate-500">
+                        Assigned Access
+                      </p>
+                    ) : (
+                      <select
+                        aria-label="Preview role permissions"
+                        value={previewRoleId ?? 'role_super'}
+                        onChange={(e) =>
+                          setPreviewRoleId(
+                            e.target.value === 'role_super' ? null : e.target.value
+                          )
+                        }
+                        className={`text-[11px] leading-tight bg-transparent text-right cursor-pointer focus:outline-none ${
+                          previewRoleId ? 'text-orange-600 font-semibold' : 'text-slate-500'
+                        }`}
+                      >
+                        {state.roles.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                   <div className="w-8 h-8 rounded-lg bg-orange-500 text-white font-display font-bold text-xs flex items-center justify-center">
-                    {adminInitials}
+                    {isRoleLocked
+                      ? (effectiveRole?.name || 'A').slice(0, 1).toUpperCase()
+                      : adminInitials}
                   </div>
                 </>
               );
@@ -531,7 +583,7 @@ export const PlatformShell: React.FC = () => {
         </header>
 
         <main className="p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {previewRoleId && (
+          {!isRoleLocked && previewRoleId && (
             <div className="mb-5 rounded-xl bg-orange-50 border border-orange-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-orange-900">
                 Previewing sidebar as{' '}
@@ -573,7 +625,7 @@ export const PlatformShell: React.FC = () => {
                     Go to Allowed Menu
                   </button>
                 )}
-                {previewRoleId && (
+                {!isRoleLocked && previewRoleId && (
                   <button
                     type="button"
                     onClick={() => {

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { MerchantShell } from './components/merchant/MerchantShell';
 import { PlatformShell } from './components/platform/PlatformShell';
@@ -20,13 +20,15 @@ import { PlatformCatalogPhase2Provider } from './context/PlatformCatalogPhase2Co
 import { PlatformBusinessRulesPhase3Provider } from './context/PlatformBusinessRulesPhase3Context';
 import { PlatformTransactionPhase4Provider } from './context/PlatformTransactionPhase4Context';
 import { CampaignRewardsProvider } from './context/CampaignRewardsContext';
+import { getShareAccessFromUrl } from './utils/shareAccess';
 
 const TopGoWorkspace: React.FC = () => {
   const { activeSystem, toastMessage } = useTopGo();
+  const shareAccess = useMemo(() => getShareAccessFromUrl(), []);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 font-sans antialiased">
-      <EcosystemSwitcher />
+      {!shareAccess.locked && <EcosystemSwitcher />}
 
       {activeSystem === 'user' && <UserShell />}
       {activeSystem === 'platform' && <PlatformShell />}
