@@ -105,7 +105,6 @@ const SIDEBAR_GROUPS: NavGroup[] = [
       { id: 'loyalty_earning', label: 'Earn Points Settings' },
       { id: 'loyalty_ledger', label: 'Points Ledger' },
       { id: 'loyalty_membership', label: 'Membership Management' },
-      { id: 'loyalty_rewards', label: 'Loyalty Rewards' },
     ],
   },
   {
@@ -659,7 +658,7 @@ export const PlatformShell: React.FC = () => {
             <PlatformCategoryArchitecture subSection={activeSection} />
           )}
 
-          {activeSection.startsWith('loyalty_') && (
+          {activeSection.startsWith('loyalty_') && activeSection !== 'loyalty_rewards' && (
             <PlatformLoyaltyPrototype
               section={activeSection as PlatformLoyaltySection}
               onNavigate={navigateTo}
